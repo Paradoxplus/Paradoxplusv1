@@ -1,0 +1,39 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<meta name="referrer" content="no-referrer"><title>Elixe • Role Reorder</title>
+<style>
+:root{color-scheme:dark;font-family:Inter,ui-sans-serif,system-ui,-apple-system,Segoe UI,sans-serif;background:#090a0d;color:#f4f4f5}
+*{box-sizing:border-box}body{margin:0;min-height:100vh;background:radial-gradient(ellipse at 50% -20%,#292a32 0,#111217 45%,#090a0d 100%);padding:28px 16px}
+main{max-width:720px;margin:0 auto}.top{display:flex;align-items:center;gap:12px;margin-bottom:24px}.mark{width:44px;height:44px;border-radius:14px;background:#f4f4f5;color:#111;display:grid;place-items:center;font-weight:900;font-size:20px}
+h1{font-size:25px;margin:0}.sub{color:#a1a1aa;margin:5px 0 0;font-size:14px}
+.panel{background:#15161c;border:1px solid #292a33;border-radius:18px;padding:18px;box-shadow:0 18px 60px #0006}
+.panelhead{display:flex;justify-content:space-between;align-items:center;gap:12px;margin-bottom:14px}.count{color:#a1a1aa;font-size:12px}
+ul{list-style:none;padding:0;margin:0;display:grid;gap:8px}.role{display:flex;align-items:center;gap:12px;padding:13px 14px;border:1px solid #30313a;background:#1c1e25;border-radius:12px;user-select:none;touch-action:pan-y;transition:border-color .12s,background .12s,transform .12s}
+.role.dragging{opacity:.45;border-color:#f4f4f5;background:#30313a;transform:scale(1.015)}.role.over{border-color:#a1a1aa;background:#272932}
+.grip{color:#a1a1aa;font-size:20px;letter-spacing:-4px;padding:5px 8px 5px 2px;cursor:grab;touch-action:none}.swatch{width:12px;height:12px;border-radius:50%;flex:none;border:1px solid #ffffff33}.name{font-weight:600;overflow-wrap:anywhere;flex:1}.position{font-size:12px;color:#a1a1aa;font-variant-numeric:tabular-nums}
+.note{font-size:13px;color:#a1a1aa;line-height:1.5;margin:15px 2px 0}.actions{display:flex;align-items:center;gap:12px;margin-top:18px}
+button{border:0;border-radius:11px;padding:13px 18px;font-weight:750;font-size:14px;cursor:pointer;background:#f4f4f5;color:#111;min-height:46px}button:disabled{opacity:.45;cursor:not-allowed}.status{font-size:13px;color:#a1a1aa;line-height:1.4}
+.error{color:#fca5a5}.success{color:#86efac}.empty{padding:26px;text-align:center;color:#a1a1aa}
+@media(max-width:520px){body{padding:20px 12px}.panel{padding:14px}.role{padding:12px 10px}.actions{align-items:stretch;flex-direction:column}.actions button{width:100%}}
+</style></head>
+<body><main>
+<div class="top"><div class="mark">E</div><div><h1>Role hierarchy</h1><p class="sub" id="guild">Loading your server…</p></div></div>
+<section class="panel"><div class="panelhead"><strong>Drag roles into order</strong><span class="count" id="count"></span></div>
+<ul id="roles"><li class="empty">Loading roles…</li></ul>
+<p class="note">Drag a role by its grip to change its position. This editor only includes roles Elixe can manage; managed roles and roles at or above Elixe’s highest role stay untouched.</p>
+<div class="actions"><button id="save" disabled>Save new order</button><span class="status" id="status">Changes are not applied until you save.</span></div>
+</section></main>
+<script>
+const token=new URLSearchParams(location.search).get("token");
+const list=document.getElementById("roles"),save=document.getElementById("save"),status=document.getElementById("status");
+let original=[],dirty=false,dragged=null;
+const api=async(method,body)=>{const url="/api/roles-reorder"+(method==="GET"?"?token="+encodeURIComponent(token||""):"");const r=await fetch(url,{method,headers:{"content-type":"application/json"},body:method==="GET"?undefined:JSON.stringify({...body,token})});const data=await r.json().catch(()=>({error:"Unexpected server response."}));if(!r.ok)throw Error(data.error||"Request failed.");return data;};
+function markChanged(){dirty=JSON.stringify(readOrder())!==JSON.stringify(original);save.disabled=!dirty;status.textContent=dirty?"Unsaved changes — save when ready.":"Order matches the current server setup.";status.className="status";}
+function readOrder(){return [...list.querySelectorAll(".role")].map(x=>x.dataset.id);}
+function render(roles){list.innerHTML="";if(!roles.length){list.innerHTML='<li class="empty">No roles below Elixe’s highest role can be reordered.</li>';save.disabled=true;return;}for(const role of roles){const li=document.createElement("li");li.className="role";li.dataset.id=role.id;li.innerHTML='<span class="grip" aria-label="Drag role">⠿</span><span class="swatch"></span><span class="name"></span><span class="position"></span>';li.querySelector(".swatch").style.background=role.color||"#71717a";li.querySelector(".name").textContent=role.name;li.querySelector(".position").textContent="#"+role.position;const grip=li.querySelector(".grip");grip.addEventListener("pointerdown",e=>{e.preventDefault();dragged=li;li.classList.add("dragging");grip.setPointerCapture(e.pointerId);});grip.addEventListener("pointermove",e=>{if(!dragged)return;const target=document.elementFromPoint(e.clientX,e.clientY)?.closest(".role");if(!target||target===dragged)return;const rect=target.getBoundingClientRect();const before=e.clientY<rect.top+rect.height/2;list.insertBefore(dragged,before?target:target.nextSibling);[...list.children].forEach(x=>x.classList.remove("over"));target.classList.add("over");});grip.addEventListener("pointerup",()=>{if(!dragged)return;dragged.classList.remove("dragging");dragged=null;[...list.children].forEach(x=>x.classList.remove("over"));markChanged();});grip.addEventListener("pointercancel",()=>{if(dragged){dragged.classList.remove("dragging");dragged=null;}[...list.children].forEach(x=>x.classList.remove("over"));});list.appendChild(li);}original=readOrder();markChanged();}
+async function load(){try{if(!token)throw Error("Missing editor token. Run /roles-reorder in Discord again.");const data=await api("GET");document.getElementById("guild").textContent=data.guildName+" • Drag and drop";document.getElementById("count").textContent=data.roles.length+" movable roles";render(data.roles);}catch(e){list.innerHTML="";const li=document.createElement("li");li.className="empty error";li.textContent=e.message;list.appendChild(li);status.textContent="This private link may have expired.";}}
+save.addEventListener("click",async()=>{save.disabled=true;status.textContent="Saving role positions…";try{const data=await api("POST",{roleIds:readOrder()});original=readOrder();for(const [idx,el] of [...list.children].entries())el.querySelector(".position").textContent="#"+data.roles[idx].position;dirty=false;status.textContent="Role order saved successfully.";status.className="status success";}catch(e){status.textContent=e.message;status.className="status error";save.disabled=!dirty;}});
+load();
+</script></body></html>
