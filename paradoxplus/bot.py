@@ -73,6 +73,7 @@ class ParadoxPlusBot(commands.Bot):
 
     async def setup_hook(self) -> None:
         await self.load_extension("paradoxplus.cogs.recruitment")
+        await self.load_extension("paradoxplus.cogs.ranks")
         synced = await self.tree.sync()
         log.info("Synced %s application command(s).", len(synced))
         log.info("Python Discord client setup complete; remaining legacy command parity is in progress.")
