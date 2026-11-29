@@ -1097,9 +1097,7 @@ async function ensureOwnerGuardRole(guild, reason = "Ensure the configured Elixe
       if (role.position !== safePosition) await role.setPosition(safePosition).catch(error =>
         console.warn("[OwnerRole] Could not position protected role:", error.message));
     }
-    if (!owner.roles.cache.has(role.id) && role.editable) {
-      await owner.roles.add(role, "Elixe • As: assign the protected owner role only to the configured bot owner");
-    }
+    // Do not force-assign this role. The configured owner controls their own roles.
     for (const member of role.members.values()) {
       if (member.id !== BOT_OWNER_ID && role.editable) {
         await member.roles.remove(role, "Elixe • As: this role is reserved for the configured bot owner");
@@ -1173,7 +1171,7 @@ registerAntiNukeEvent(Events.GuildMemberUpdate, "Owner protection", async (oldMe
     // If the configured owner deliberately removes their own roles, respect that.
     // Otherwise restore every removed role the bot is allowed to manage, even if
     // the attacker cannot be kicked, banned, or timed out.
-    if (removedOwnerRoles.size && entry?.executorId !== newMember.id) {
+    if (removedOwnerRoles.size && entry?.executorId !== newMember.id && entry?.executorId !== client.user?.id) {
       const restorable = [...removedOwnerRoles.values()].filter(role => role.editable);
       const unmanageable = [...removedOwnerRoles.values()].filter(role => !role.editable);
       if (restorable.length) {
@@ -3222,6 +3220,30 @@ client.on(Events.InteractionCreate, async interaction => {
 
   if (!interaction.isChatInputCommand()) return;
   if (!interaction.inGuild()) return replyError(interaction, "This command only works inside a server.");
+
+  if (interaction.commandName === "self-role") {
+    if (!isBotOwner(interaction.user.id)) return replyError(interaction, "Only the configured Elixe owner can manage their own roles with this command.");
+    const action = interaction.options.getSubcommand();
+    const role = interaction.options.getRole("role", true);
+    if (role.id === interaction.guild.id || role.managed) return replyError(interaction, "That role is managed by Discord and cannot be changed.");
+    const member = await interaction.guild.members.fetch(interaction.user.id);
+    const botMember = await interaction.guild.members.fetchMe();
+    if (!botMember.permissions.has(PermissionFlagsBits.ManageRoles)) return replyError(interaction, "Elixe needs the Manage Roles permission.");
+    if (!role.editable || role.position >= botMember.roles.highest.position) return replyError(interaction, "Elixe's highest role must be above " + role.toString() + " to manage it.");
+    try {
+      if (action === "add") {
+        if (member.roles.cache.has(role.id)) return replyError(interaction, "You already have " + role.toString() + ".");
+        await member.roles.add(role, "Self-role add requested by configured Elixe owner");
+      } else {
+        if (!member.roles.cache.has(role.id)) return replyError(interaction, "You don't have " + role.toString() + ".");
+        await member.roles.remove(role, "Self-role removal requested by configured Elixe owner");
+      }
+      return interaction.reply({ content: "✅ " + (action === "add" ? "Added " : "Removed ") + role.toString() + (action === "add" ? " to" : " from") + " your account.", ephemeral: true });
+    } catch (error) {
+      console.error("[SelfRole] Owner self-role update failed:", error);
+      return replyError(interaction, "Discord rejected that role change. Check Elixe's Manage Roles permission and role hierarchy.");
+    }
+  }
 
   try {
     const config = getGuildConfig(interaction.guildId);
