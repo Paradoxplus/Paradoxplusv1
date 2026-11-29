@@ -190,24 +190,26 @@ const client = new Client({
 // DMs fall back to Elixe's main server so its fetched emoji set is used there too.
 let animatedEmojiRotation = 0;
 function getAnimatedGuildEmojis(guild) {
-  const sourceGuild = guild?.emojis?.cache
-    ? guild
-    : client.guilds.cache.get("1572968551973654528");
-  if (!sourceGuild?.emojis?.cache) return [];
-  const saved = database?.guilds?.[sourceGuild.id]?.animatedEmojis;
-  if (!Array.isArray(saved)) return [];
-  return saved
-    .filter(item => item?.animated && item?.id)
-    .map(item => sourceGuild.emojis.cache.get(item.id))
-    .filter(emoji => emoji?.available && emoji.animated);
+  const primaryGuild = client.guilds.cache.get("1572968551973654528");
+  const candidates = [primaryGuild, guild].filter((item, index, all) => item?.emojis?.cache && all.indexOf(item) === index);
+  for (const sourceGuild of candidates) {
+    const saved = database?.guilds?.[sourceGuild.id]?.animatedEmojis;
+    if (!Array.isArray(saved) || !saved.length) continue;
+    const emojis = saved
+      .filter(item => item?.animated && item?.id)
+      .map(item => sourceGuild.emojis.cache.get(item.id))
+      .filter(emoji => emoji?.available && emoji.animated);
+    if (emojis.length) return emojis;
+  }
+  return [];
 }
 
-function decorateText(value, guild) {
+function decorateText(value, guild, maxLength = Infinity) {
   if (typeof value !== "string" || !value.trim()) return value;
   const emojis = getAnimatedGuildEmojis(guild);
   if (!emojis.length) return value;
   const emoji = emojis[animatedEmojiRotation++ % emojis.length].toString();
-  if (value.startsWith(emoji)) return value;
+  if (value.startsWith(emoji) || value.length + emoji.length + 1 > maxLength) return value;
   return emoji + " " + value;
 }
 
@@ -235,15 +237,15 @@ function normalizeEmbedData(embed) {
     else delete data.footer;
   }
   if (data.color === 0x000000) data.color = 0x5865F2;
-  if (typeof data.title === "string") data.title = decorateText(data.title, null);
-  if (typeof data.description === "string") data.description = decorateText(data.description, null);
-  if (data.author?.name) data.author.name = decorateText(data.author.name, null);
-  if (data.footer?.text) data.footer.text = decorateText(data.footer.text, null);
+  if (typeof data.title === "string") data.title = decorateText(data.title, null, 256);
+  if (typeof data.description === "string") data.description = decorateText(data.description, null, 4096);
+  if (data.author?.name) data.author.name = decorateText(data.author.name, null, 256);
+  if (data.footer?.text) data.footer.text = decorateText(data.footer.text, null, 2048);
   if (Array.isArray(data.fields)) {
     data.fields = data.fields.map(field => ({
       ...field,
-      ...(typeof field.name === "string" ? { name: decorateText(field.name, null) } : {}),
-      ...(typeof field.value === "string" ? { value: decorateText(field.value, null) } : {})
+      ...(typeof field.name === "string" ? { name: decorateText(field.name, null, 256) } : {}),
+      ...(typeof field.value === "string" ? { value: decorateText(field.value, null, 1024) } : {})
     }));
   }
   return data;
@@ -254,14 +256,14 @@ function decorateComponentText(components, guild) {
   return components.map(component => {
     if (!component || typeof component !== "object") return component;
     const result = { ...component };
-    for (const key of ["label", "placeholder", "description"]) {
-      if (typeof result[key] === "string") result[key] = decorateText(result[key], guild);
+    for (const [key, limit] of [["label", 80], ["placeholder", 150], ["description", 100]]) {
+      if (typeof result[key] === "string") result[key] = decorateText(result[key], guild, limit);
     }
     if (Array.isArray(result.options)) {
       result.options = result.options.map(option => ({
         ...option,
-        ...(typeof option.label === "string" ? { label: decorateText(option.label, guild) } : {}),
-        ...(typeof option.description === "string" ? { description: decorateText(option.description, guild) } : {})
+        ...(typeof option.label === "string" ? { label: decorateText(option.label, guild, 100) } : {}),
+        ...(typeof option.description === "string" ? { description: decorateText(option.description, guild, 100) } : {})
       }));
     }
     if (Array.isArray(result.components)) result.components = decorateComponentText(result.components, guild);
@@ -277,11 +279,11 @@ function decorateBotPayload(payload, guild) {
     .replace(/Premium ticket portal published/gi, "Ticket panel posted")
     .replace(/redeem a code with \x60?\?redeem CODE\x60? to unlock anti-nuke protection/gi, "redeem a code with ?redeem CODE to enable anti-nuke")
     .replace(/This server doesn't have an active Elixe plan\./gi, "This server doesn't have an active Elixe plan.");
-  if (typeof result.content === "string") result.content = decorateText(result.content, guild);
+  if (typeof result.content === "string") result.content = decorateText(result.content, guild, 2000);
   if (Array.isArray(result.embeds)) result.embeds = result.embeds.map(normalizeEmbedData);
   if (Array.isArray(result.components)) result.components = decorateComponentText(result.components, guild);
   if (result.poll?.question?.text) {
-    result.poll = { ...result.poll, question: { ...result.poll.question, text: decorateText(result.poll.question.text, guild) } };
+    result.poll = { ...result.poll, question: { ...result.poll.question, text: decorateText(result.poll.question.text, guild, 300) } };
   }
   return result;
 }
