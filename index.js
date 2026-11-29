@@ -2973,51 +2973,6 @@ client.on(Events.MessageReactionRemove, (reaction, user) => {
 });
 
 
-function buildRolesReorderPayload(guild, role, botMember, ownerId) {
-  const selector = new RoleSelectMenuBuilder()
-    .setCustomId("px_roles_reorder_select:" + ownerId)
-    .setPlaceholder("Select a role to reorder")
-    .setMinValues(1)
-    .setMaxValues(1);
-  const canEdit = Boolean(role && role.id !== guild.id && !role.managed && role.editable);
-  const canMoveUp = Boolean(canEdit && botMember && role.position + 1 < botMember.roles.highest.position);
-  const canMoveDown = Boolean(canEdit && role.position > 1);
-  const up = new ButtonBuilder()
-    .setCustomId("px_roles_reorder_move:up:" + ownerId + ":" + (role?.id || "none"))
-    .setLabel("Move up")
-    .setEmoji("⬆️")
-    .setStyle(ButtonStyle.Primary)
-    .setDisabled(!canMoveUp);
-  const down = new ButtonBuilder()
-    .setCustomId("px_roles_reorder_move:down:" + ownerId + ":" + (role?.id || "none"))
-    .setLabel("Move down")
-    .setEmoji("⬇️")
-    .setStyle(ButtonStyle.Secondary)
-    .setDisabled(!canMoveDown);
-  const embed = new EmbedBuilder()
-    .setColor(0x000000)
-    .setTitle("Role hierarchy editor")
-    .setDescription(role
-      ? "Selected role: " + role.toString() + "\\nUse the buttons to move it through the server role list."
-      : "Choose a role from the selector below, then use the arrows to move it up or down.");
-  if (role) {
-    embed.addFields(
-      { name: "Current position", value: String(role.position), inline: true },
-      { name: "Role ID", value: role.id, inline: true },
-      { name: "Status", value: canEdit ? "Ready to reorder" : "This role is managed or above Elixe's role", inline: false }
-    );
-  }
-  embed.setFooter({ text: "Elixe • As | Role Manager" });
-  return {
-    embeds: [embed],
-    components: [
-      new ActionRowBuilder().addComponents(selector),
-      new ActionRowBuilder().addComponents(up, down)
-    ],
-    allowedMentions: { parse: [] }
-  };
-}
-
 client.on(Events.InteractionCreate, async interaction => {
   if (interaction.customId?.startsWith("pxsetup:")) {
     const parts = interaction.customId.split(":");
@@ -3266,59 +3221,6 @@ client.on(Events.InteractionCreate, async interaction => {
     }
   }
 
-  if (interaction.isRoleSelectMenu() && interaction.customId.startsWith("px_roles_reorder_select:")) {
-    const ownerId = interaction.customId.split(":")[1];
-    if (!interaction.inGuild() || interaction.user.id !== ownerId) {
-      return interaction.reply({ content: "This role editor belongs to another staff member.", ephemeral: true });
-    }
-    const canManage = isBotOwner(interaction.user.id) ||
-      interaction.memberPermissions?.has(PermissionFlagsBits.Administrator) ||
-      interaction.memberPermissions?.has(PermissionFlagsBits.ManageRoles);
-    if (!canManage) return interaction.reply({ content: "You need Manage Roles to reorder server roles.", ephemeral: true });
-    const role = await interaction.guild.roles.fetch(interaction.values[0]).catch(() => null);
-    if (!role) return interaction.reply({ content: "That role no longer exists. Select another role.", ephemeral: true });
-    const botMember = await interaction.guild.members.fetchMe();
-    return interaction.update(buildRolesReorderPayload(interaction.guild, role, botMember, ownerId));
-  }
-
-  if (interaction.isButton() && interaction.customId.startsWith("px_roles_reorder_move:")) {
-    const [, direction, ownerId, roleId] = interaction.customId.split(":");
-    if (!interaction.inGuild() || interaction.user.id !== ownerId) {
-      return interaction.reply({ content: "This role editor belongs to another staff member.", ephemeral: true });
-    }
-    const canManage = isBotOwner(interaction.user.id) ||
-      interaction.memberPermissions?.has(PermissionFlagsBits.Administrator) ||
-      interaction.memberPermissions?.has(PermissionFlagsBits.ManageRoles);
-    if (!canManage) return interaction.reply({ content: "You need Manage Roles to reorder server roles.", ephemeral: true });
-    const role = await interaction.guild.roles.fetch(roleId).catch(() => null);
-    if (!role) return interaction.reply({ content: "That role no longer exists. Run /roles-reorder again.", ephemeral: true });
-    const botMember = await interaction.guild.members.fetchMe();
-    if (!botMember.permissions.has(PermissionFlagsBits.ManageRoles)) {
-      return interaction.reply({ content: "Elixe needs the Manage Roles permission.", ephemeral: true });
-    }
-    if (role.id === interaction.guild.id || role.managed || !role.editable || role.position >= botMember.roles.highest.position) {
-      return interaction.reply({ content: "Elixe can only reorder roles below its highest role. Managed roles and @everyone cannot be moved.", ephemeral: true });
-    }
-    const nextPosition = role.position + (direction === "up" ? 1 : direction === "down" ? -1 : 0);
-    if (!nextPosition || nextPosition <= 0) {
-      return interaction.reply({ content: "That role is already at the bottom of the movable role list.", ephemeral: true });
-    }
-    if (nextPosition >= botMember.roles.highest.position) {
-      return interaction.reply({ content: "Elixe cannot move a role above its own highest role. Move Elixe's bot role higher first.", ephemeral: true });
-    }
-    await interaction.deferUpdate();
-    try {
-      await role.setPosition(nextPosition, { reason: "Role hierarchy reordered by " + interaction.user.tag });
-      const updatedRole = await interaction.guild.roles.fetch(role.id);
-      const refreshedBotMember = await interaction.guild.members.fetchMe();
-      await interaction.message.edit(buildRolesReorderPayload(interaction.guild, updatedRole, refreshedBotMember, ownerId));
-    } catch (error) {
-      console.error("[RolesReorder] Could not move role:", error);
-      await interaction.followUp({ content: "Discord rejected that move. Check Elixe's Manage Roles permission and role hierarchy.", ephemeral: true });
-    }
-    return;
-  }
-
   if (!interaction.isChatInputCommand()) return;
   if (!interaction.inGuild()) return replyError(interaction, "This command only works inside a server.");
 
@@ -3328,13 +3230,10 @@ client.on(Events.InteractionCreate, async interaction => {
       interaction.memberPermissions?.has(PermissionFlagsBits.ManageRoles);
     if (!canManage) return replyError(interaction, "You need Manage Roles to reorder server roles.");
     const botMember = await interaction.guild.members.fetchMe();
-    if (!botMember.permissions.has(PermissionFlagsBits.ManageRoles)) {
-      return replyError(interaction, "Elixe needs the Manage Roles permission.");
-    }
-    return interaction.reply({
-      ...buildRolesReorderPayload(interaction.guild, null, botMember, interaction.user.id),
-      ephemeral: true
-    });
+    if (!botMember.permissions.has(PermissionFlagsBits.ManageRoles)) return replyError(interaction, "Elixe needs the Manage Roles permission.");
+    const editorUrl = dashboardStarted && dashboardRoleEditor?.createRoleReorderUrl(interaction.guildId, interaction.user.id);
+    if (!editorUrl) return replyError(interaction, "The private role editor is unavailable. Configure DASHBOARD_SESSION_SECRET or DISCORD_CLIENT_SECRET, then retry.");
+    return interaction.reply({ content: "Open your private drag-and-drop role editor (link expires in 10 minutes):\\n" + editorUrl, ephemeral: true });
   }
 
   if (interaction.commandName === "self-role") {
@@ -6857,7 +6756,7 @@ const BOT_INSTANCE_ID = BOT_INSTANCE_LABEL + ":" + crypto.randomUUID();
 const IS_PRIMARY_INSTANCE = BOT_INSTANCE_LABEL === BOT_PRIMARY_INSTANCE_LABEL;
 let activeBotLease = null;
 let botLeaseHeartbeat = null;
-let dashboardStarted = false;
+let dashboardStarted = false;\nlet dashboardRoleEditor = null;
 
 const wait = ms => new Promise(resolve => setTimeout(resolve, ms));
 
@@ -6973,6 +6872,6 @@ if (!isRecruitmentDatabaseReady()) {
 // Keep the dashboard and health endpoint available on standby hosts too.
 // Only the Discord gateway is controlled by the shared lease.
 await loadDatabase();
-startDashboard({ client, getGuildConfig, saveDatabase, getReliability: async () => ({ gateway: client.isReady() ? "Online" : "Offline", database: await pingRecruitmentDatabase() ? "Online" : "Offline", uptime: Math.floor(process.uptime()/3600)+"h "+Math.floor(process.uptime()%3600/60)+"m", memoryMb: Math.round(process.memoryUsage().rss/1024/1024), checkedAt: new Date().toISOString(), host: BOT_INSTANCE_LABEL, lease: activeBotLease ? "Active" : "Standby", uptimeTarget: "99%" }) });
+dashboardRoleEditor = startDashboard({ client, getGuildConfig, saveDatabase, getReliability: async () => ({ gateway: client.isReady() ? "Online" : "Offline", database: await pingRecruitmentDatabase() ? "Online" : "Offline", uptime: Math.floor(process.uptime()/3600)+"h "+Math.floor(process.uptime()%3600/60)+"m", memoryMb: Math.round(process.memoryUsage().rss/1024/1024), checkedAt: new Date().toISOString(), host: BOT_INSTANCE_LABEL, lease: activeBotLease ? "Active" : "Standby", uptimeTarget: "99%" }) });
 dashboardStarted = true;
 await acquireBotLeaseAndStart();
