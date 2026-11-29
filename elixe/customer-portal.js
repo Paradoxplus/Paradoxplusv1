@@ -9,7 +9,15 @@ const html=(res,status,title,message)=>{res.writeHead(status,{"content-type":"te
 const parseCookies=h=>Object.fromEntries((h||"").split(";").map(x=>x.trim().split(/=(.*)/s).slice(0,2)).filter(x=>x.length===2));
 const b64=v=>Buffer.from(v).toString("base64url");
 export function createCustomerPortal({client}={}){
- const databaseUrl=process.env.DATABASE_URL;
+ let databaseUrl=process.env.DATABASE_URL;
+  if(databaseUrl){
+   try{
+    const parsed=new URL(databaseUrl);
+    const sslMode=parsed.searchParams.get("sslmode");
+    if(!sslMode||["prefer","require","verify-ca"].includes(sslMode))parsed.searchParams.set("sslmode","verify-full");
+    databaseUrl=parsed.toString();
+   }catch{}
+  }
  const clientId=process.env.DISCORD_CLIENT_ID||process.env.CLIENT_ID;
  const clientSecret=process.env.DISCORD_CLIENT_SECRET;
  const base=(process.env.DASHBOARD_URL||"").replace(/\/+$/,"");
