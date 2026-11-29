@@ -16,6 +16,16 @@ def _json_value(value: Any) -> Any:
     return value
 
 
+def _json_safe(value: Any) -> Any:
+    if isinstance(value, datetime):
+        return value.isoformat()
+    if isinstance(value, dict):
+        return {str(key): _json_safe(item) for key, item in value.items()}
+    if isinstance(value, (list, tuple)):
+        return [_json_safe(item) for item in value]
+    return _json_value(value)
+
+
 class PostgresStore:
     def __init__(self, dsn: str) -> None:
         if not dsn:
@@ -211,7 +221,7 @@ class PostgresStore:
                 FROM information_schema.columns WHERE table_schema='public' AND table_name=$1 ORDER BY ordinal_position""", name)
             rows = await self._pool().fetch('SELECT * FROM public."' + name + '"')
             tables.append({"schema": "public", "name": name, "columns": [dict(x) for x in columns],
-                           "rows": [{k: _json_value(v) for k, v in dict(row).items()} for row in rows]})
+                           "rows": [{k: _json_safe(v) for k, v in dict(row).items()} for row in rows]})
         return {"format": "paradoxplus-postgresql-json-v1",
                 "exportedAt": datetime.now(timezone.utc).isoformat(), "tables": tables}
 
