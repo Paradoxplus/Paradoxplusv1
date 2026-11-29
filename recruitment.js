@@ -5,6 +5,17 @@ let pool = null;
 let ready = false;
 
 
+function normalizePgConnectionString(value) {
+  try {
+    const url = new URL(value);
+    const mode = url.searchParams.get("sslmode");
+    if (!mode || ["prefer", "require", "verify-ca"].includes(mode)) url.searchParams.set("sslmode", "verify-full");
+    return url.toString();
+  } catch {
+    return value;
+  }
+}
+
 async function migrateExistingDataToNeon(connectionString) {
   const target = new Pool({ connectionString, max: 2, connectionTimeoutMillis: 10000 });
   const supported = ["recruitment_records", "message_archive"];
@@ -96,7 +107,7 @@ export async function initRecruitmentDatabase() {
     return false;
   }
   pool = new Pool({
-    connectionString: process.env.DATABASE_URL,
+    connectionString: normalizePgConnectionString(process.env.DATABASE_URL),
     max: 5,
     idleTimeoutMillis: 30000,
     connectionTimeoutMillis: 5000,
@@ -162,7 +173,7 @@ export async function initRecruitmentDatabase() {
 
     if (process.env.NEON_DATABASE_URL) {
       try {
-        await migrateExistingDataToNeon(process.env.NEON_DATABASE_URL);
+        await migrateExistingDataToNeon(normalizePgConnectionString(process.env.NEON_DATABASE_URL));
       } catch (migrationError) {
         console.error("[Neon migration] Not completed; keeping the current DATABASE_URL active:", migrationError.message);
       }
