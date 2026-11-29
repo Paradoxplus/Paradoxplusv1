@@ -1,17 +1,21 @@
-"""Guarded Python entry point with the shared Neon gateway lease."""
+"""Guarded Python entry point with dashboard and shared Neon gateway lease."""
 from __future__ import annotations
 
 import asyncio
 import logging
 import os
 import socket
+import time
 import uuid
+from datetime import datetime, timezone
 
+import uvicorn
 from dotenv import load_dotenv
 
 from .config import Settings
 from .database import PostgresStore
 from .bot import ParadoxPlusBot
+from .dashboard import create_dashboard_app
 
 logging.basicConfig(level=logging.INFO, format="%(asctime)s %(levelname)s %(name)s: %(message)s")
 log = logging.getLogger("paradoxplus.startup")
@@ -22,8 +26,10 @@ PRIMARY_ID_DEFAULT = "fc6f5e09-caa1-4d90-9375-484fac5fc50b"
 
 
 async def run_active_instance(store: PostgresStore, settings: Settings, instance_id: str,
-                              primary_id: str, is_primary: bool, lease: dict) -> None:
+                              primary_id: str, is_primary: bool, lease: dict,
+                              bot_ref: dict) -> None:
     bot = ParadoxPlusBot(store, settings.data_dir, settings.owner_id)
+    bot_ref["bot"] = bot
     stop = asyncio.Event()
 
     async def heartbeat() -> None:
@@ -60,6 +66,7 @@ async def run_active_instance(store: PostgresStore, settings: Settings, instance
     finally:
         stop.set()
         await bot.close()
+        bot_ref.pop("bot", None)
         try:
             await store.release_lease(LEASE_KEY, instance_id, int(lease["epoch"]))
         except Exception:
@@ -83,6 +90,29 @@ async def main() -> None:
     is_primary = instance_label == primary_id
     store = PostgresStore(settings.database_url)
     await store.connect()
+    bot_ref: dict = {}
+    started_at = time.monotonic()
+
+    async def reliability() -> dict:
+        bot = bot_ref.get("bot")
+        database_ok = await store.ping()
+        uptime = max(0, int(time.monotonic() - started_at))
+        return {
+            "gateway": "Online" if bot and bot.is_ready() else "Offline",
+            "database": "Online" if database_ok else "Offline",
+            "uptime": f"{uptime // 3600}h {(uptime % 3600) // 60}m",
+            "memoryMb": 0,
+            "checkedAt": datetime.now(timezone.utc).isoformat(),
+            "host": instance_label,
+            "lease": "Active" if bot else "Standby",
+            "uptimeTarget": "99%",
+        }
+
+    dashboard = uvicorn.Server(uvicorn.Config(
+        create_dashboard_app(bot_ref, reliability), host=settings.host, port=settings.port,
+        log_level="warning", access_log=False,
+    ))
+    dashboard_task = asyncio.create_task(dashboard.serve(), name="dashboard-server")
     try:
         if not await store.ping():
             raise RuntimeError("PostgreSQL health check failed; gateway startup is blocked")
@@ -93,20 +123,22 @@ async def main() -> None:
                 log.info("STANDBY — primary instance is present; waiting.")
                 await asyncio.sleep(5)
                 continue
-
             try:
                 lease = await store.acquire_lease(LEASE_KEY, instance_id, LEASE_TTL_MS)
                 if lease is None:
                     log.info("STANDBY — another host owns the gateway lease; retrying in 5 seconds.")
                     await asyncio.sleep(5)
                     continue
-                await run_active_instance(store, settings, instance_id, primary_id, is_primary, lease)
+                await run_active_instance(store, settings, instance_id, primary_id, is_primary, lease, bot_ref)
             except asyncio.CancelledError:
                 raise
             except Exception:
                 log.exception("Active gateway cycle failed; retrying after lease-safe delay.")
                 await asyncio.sleep(5)
     finally:
+        dashboard.should_exit = True
+        dashboard_task.cancel()
+        await asyncio.gather(dashboard_task, return_exceptions=True)
         await store.close()
 
 
