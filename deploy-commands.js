@@ -125,6 +125,11 @@ const commands = [
     .setDefaultMemberPermissions(PermissionFlagsBits.ManageRoles)
     .addUserOption(o=>o.setName("member").setDescription("Member").setRequired(true))
     .addRoleOption(o=>o.setName("role").setDescription("Role to remove").setRequired(true)),
+  new SlashCommandBuilder().setName("self-role").setDescription("Let the configured Elixe owner manage their own roles.")
+    .addSubcommand(sc=>sc.setName("add").setDescription("Add a role to your own account.")
+      .addRoleOption(o=>o.setName("role").setDescription("Role to add to yourself").setRequired(true)))
+    .addSubcommand(sc=>sc.setName("remove").setDescription("Remove a role from your own account.")
+      .addRoleOption(o=>o.setName("role").setDescription("Role to remove from yourself").setRequired(true))),
   new SlashCommandBuilder().setName("howgay").setDescription("Get a random howgay meme score (just for laughs).")
     .addUserOption(o=>o.setName("member").setDescription("Member to rate; defaults to you")),
   new SlashCommandBuilder().setName("userinfo").setDescription("View member info.")
