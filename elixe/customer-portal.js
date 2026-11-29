@@ -72,7 +72,7 @@ export function createCustomerPortal({client}={}){
    if(data.nonce!==cookies.elixe_oauth_state||Date.now()-data.at>600000||Date.now()<data.at){res.writeHead(403,{"set-cookie":clear});res.end("Expired OAuth state");return true;}
    const tokenRes=await fetch("https://discord.com/api/v10/oauth2/token",{method:"POST",headers:{"content-type":"application/x-www-form-urlencoded"},body:new URLSearchParams({client_id:clientId,client_secret:clientSecret,grant_type:"authorization_code",code,redirect_uri:redirect})});
    const tokens=await tokenRes.json().catch(()=>({}));
-   if(!tokenRes.ok||!tokens.access_token){res.writeHead(502,{"set-cookie":clear});res.end("Discord token exchange failed. Check the redirect URI and OAuth credentials.");return true;}
+   if(!tokenRes.ok||!tokens.access_token){console.error("[Elixe OAuth] Discord token exchange rejected",JSON.stringify({status:tokenRes.status,error:typeof tokens.error==="string"?tokens.error:"unknown",error_description:typeof tokens.error_description==="string"?tokens.error_description.slice(0,240):undefined,clientIdConfigured:Boolean(clientId),clientIdMatchesExpected:clientId==="1570504452400746689",redirectConfigured:Boolean(redirect),redirectPath:redirect?new URL(redirect).pathname:null}));res.writeHead(502,{"set-cookie":clear});res.end("Discord token exchange failed. Check Railway logs for the safe OAuth error code.");return true;}
    const userRes=await discordRequest("/users/@me",tokens.access_token),user=await userRes.json().catch(()=>({}));
    if(!userRes.ok||!snowflake(user.id)){res.writeHead(502,{"set-cookie":clear});res.end("Could not verify your Discord account.");return true;}
    const raw=crypto.randomBytes(32).toString("hex"),hash=crypto.createHash("sha256").update(raw).digest("hex");
