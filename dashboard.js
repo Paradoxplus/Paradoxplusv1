@@ -67,7 +67,8 @@ export function startDashboard({client,getGuildConfig,saveDatabase,getReliabilit
     return linkedRolePage(res,200,isOwner?"Elixe owner verified":"Discord account connected",isOwner?"Your account qualifies for the Elixe Owner linked role. If the server role is configured with the Elixe Owner requirement, Discord can grant it.":"This Discord account is connected, but it does not qualify for the Elixe Owner linked role.",{"set-cookie":clearCookie});
    }
    if(req.method==="GET"&&url.pathname==="/healthz"){const status=await getReliability?.()||{};const healthy=status.database==="Online"&&(status.gateway==="Online"||status.lease==="Standby");return json(res,healthy?200:503,{ok:healthy,...status});}
-   if(req.method==="POST"&&url.pathname==="/auth/login"){\n    if(!dashboardEnabled)return json(res,503,{error:"Dashboard login is not configured."});
+   if(req.method==="POST"&&url.pathname==="/auth/login"){
+    if(!dashboardEnabled)return json(res,503,{error:"Dashboard login is not configured."});
     const ip=req.socket.remoteAddress||"unknown",now=Date.now();let a=attempts.get(ip)||{count:0,until:now+600000};
     if(a.until<now)a={count:0,until:now+600000};if(a.count>=8)return json(res,429,{error:"Too many attempts. Wait 10 minutes."});
     if(req.headers.origin&&req.headers.host&&new URL(req.headers.origin).host!==req.headers.host)return json(res,403,{error:"Invalid request origin."});
