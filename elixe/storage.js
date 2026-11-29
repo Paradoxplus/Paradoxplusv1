@@ -6,9 +6,18 @@ const configCache = new Map();
 const CACHE_TTL_MS = 3000;
 const cacheConfig = (id, value) => configCache.set(id, { value: structuredClone(value), expiresAt: Date.now() + CACHE_TTL_MS });
 export const defaults = () => ({version:1,logChannelId:null,trustedUserIds:[],modules:{antiNuke:true,joinProtection:true,auditMonitoring:true},thresholds:{actions:3,seconds:12,joins:8,joinSeconds:15},lockdownActive:false,lockdownSnapshots:[]});
+function normalizePgConnectionString(value) {
+ try {
+  const url = new URL(value);
+  const mode = url.searchParams.get("sslmode");
+  if (!mode || ["prefer", "require", "verify-ca"].includes(mode)) url.searchParams.set("sslmode", "verify-full");
+  return url.toString();
+ } catch { return value; }
+}
+
 export async function initStore(){
  if(!process.env.DATABASE_URL) throw new Error("DATABASE_URL is required; refusing to start without durable config.");
- pool=new Pool({connectionString:process.env.DATABASE_URL,max:5,connectionTimeoutMillis:8000});
+ pool=new Pool({connectionString:normalizePgConnectionString(process.env.DATABASE_URL),max:5,connectionTimeoutMillis:8000});
  await pool.query("SELECT 1");
  await pool.query("CREATE TABLE IF NOT EXISTS elixe_guild_config(guild_id TEXT PRIMARY KEY,config JSONB NOT NULL,updated_at TIMESTAMPTZ NOT NULL DEFAULT NOW())");
  await pool.query("CREATE TABLE IF NOT EXISTS elixe_security_events(id BIGSERIAL PRIMARY KEY,guild_id TEXT NOT NULL,kind TEXT NOT NULL,severity TEXT NOT NULL,title TEXT NOT NULL,summary TEXT NOT NULL,actor_id TEXT,target_id TEXT,created_at TIMESTAMPTZ NOT NULL DEFAULT NOW())");
