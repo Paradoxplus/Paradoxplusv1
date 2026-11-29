@@ -19,10 +19,11 @@ export async function onAudit(entry){
  const now=Date.now();if(seen.has(entry.id))return;seen.set(entry.id,now);
  if(seen.size>2000)for(const [k,t] of seen)if(now-t>60000)seen.delete(k);
  const c=await getConfig(g.id),actor=entry.executorId;
- if(c.modules?.auditMonitoring===false&&!c.modules?.antiNuke)return;
+ const isDestructive=destructive.has(entry.action);
+ if(isDestructive?c.modules?.antiNuke===false:c.modules?.auditMonitoring===false)return;
  if(!actor){recordDecisionLatency(performance.now()-startedAt);await alert(g,c,"Unattributed security event",`Discord recorded **${labels.get(entry.action)}**, but actor attribution was unavailable. No punitive action was taken.`,0xf59e0b);return;}
  if(c.trustedUserIds.includes(actor))return;
- if(destructive.has(entry.action)&&c.modules?.antiNuke===false)return;
+
  const n=count(events,`${g.id}:${actor}`,now,c.thresholds.seconds*1000);
  const detail=[`**Action:** ${labels.get(entry.action)}`,`**Actor:** <@${actor}> (${actor})`,`**Target ID:** ${entry.targetId??"Unavailable"}`,`**Recent actions:** ${n} in ${c.thresholds.seconds}s`,`**Audit entry:** ${entry.id}`].join("\n");
  recordDecisionLatency(performance.now()-startedAt);
