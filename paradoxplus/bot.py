@@ -42,7 +42,7 @@ class ParadoxPlusBot(commands.Bot):
     async def load_database(self) -> None:
         self.data_dir.mkdir(parents=True, exist_ok=True)
         local_state: dict[str, Any] = {"guilds": {}}
-        path = self.data_dir / "database.json"
+        path = self.data_dir / "guild-config.json"
         try:
             parsed = json.loads(path.read_text("utf-8"))
             if isinstance(parsed, dict) and isinstance(parsed.get("guilds"), dict):
