@@ -2987,6 +2987,20 @@ client.on(Events.MessageReactionRemove, (reaction, user) => {
 
 
 client.on(Events.InteractionCreate, async interaction => {
+  if (interaction.inGuild()) {
+    try {
+      const entitlement = await getGuildEntitlement(interaction.guildId);
+      if (!entitlement.active) {
+        const reply = { content: "This server doesn't have an active Elixe plan. Redeem a code with `?redeem CODE`.", ephemeral: true, allowedMentions: { parse: [] } };
+        if (interaction.isRepliable() && !interaction.replied && !interaction.deferred) return interaction.reply(reply);
+        return;
+      }
+    } catch (error) {
+      console.error("[Elixe billing] Subscription check failed:", error.message);
+      if (interaction.isRepliable() && !interaction.replied && !interaction.deferred) return interaction.reply({ content: "Couldn't check the plan for this server. Try again shortly.", ephemeral: true });
+      return;
+    }
+  }
   if (interaction.customId?.startsWith("pxsetup:")) {
     const parts = interaction.customId.split(":");
     const [, area, action, ownerId] = parts;
@@ -5517,6 +5531,13 @@ client.on(Events.MessageCreate, async message => {
   if (!command) return;
   // ?redeem is handled by the dashboard service and must remain available.
   if (command === "redeem") return;
+  try {
+    const entitlement = await getGuildEntitlement(message.guild.id);
+    if (!entitlement.active) return message.reply({ content: "This server doesn't have an active Elixe plan. Redeem a code with `?redeem CODE`.", allowedMentions: { parse: [] } });
+  } catch (error) {
+    console.error("[Elixe billing] Subscription check failed:", error.message);
+    return message.reply({ content: "Couldn't check the plan for this server. Try again shortly.", allowedMentions: { parse: [] } });
+  }
   // Do not create a Discord message reference here: the command message may
   // have been deleted by moderation before this response is sent.
   const send = (title, description) => message.channel.send({
