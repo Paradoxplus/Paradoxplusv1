@@ -17,7 +17,7 @@ The Python entry point is deliberately guarded. It refuses to connect to Discord
 - Shared guild configuration loading from PostgreSQL, with a local JSON cache and atomic cache writes.
 - Primary-presence heartbeat and fenced gateway lease acquire/renew/release. Discord is disconnected if the lease is lost; startup fails closed if PostgreSQL is unavailable.
 - FastAPI dashboard port for the existing dashboard page, login/logout, health endpoint, rank overview, role hierarchy/exclusions, and channel settings.
-- Hybrid prefix/slash commands for recruitment, unrecruitment, recruiter stats/leaderboards, rank promote/demote/setrank and rank configuration, plus core warn/warnings/unwarn, strike/three-strike demotion, timeout/mute, kick, ban, and purge moderation commands.\n- Owner-only `?shutdown` / `?online` maintenance controls.\n- Mention- and configured-channel-triggered AI chat with per-user cooldowns, bounded channel context, provider error handling, and admin channel controls.
+- Hybrid prefix/slash commands for recruitment, unrecruitment, recruiter stats/leaderboards, rank promote/demote/setrank and rank configuration, plus core warn/warnings/unwarn, strike/three-strike demotion, timeout/mute, kick, ban, and purge moderation commands, as well as ping, help, and configurable prefix commands.\n- Owner-only `?shutdown` / `?online` maintenance controls.\n- Mention- and configured-channel-triggered AI chat with per-user cooldowns, bounded channel context, provider error handling, and admin channel controls.
 - GitHub Actions checks for Python compilation and configuration unit tests.
 
 ## Still incomplete — do not enable production
