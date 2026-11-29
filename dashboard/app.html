@@ -192,7 +192,7 @@ async function loadConfiguration(server){
 $("save-config").addEventListener("click",async()=>{
  if(!selectedServerId)return;
  const button=$("save-config"),message=$("config-message");button.disabled=true;button.textContent="Saving…";message.textContent="";
- const trusted=$("trusted-users").value.split(/[\\s,]+/).filter(Boolean);
+ const trusted=$("trusted-users").value.replaceAll(",", "\n").split("\n").map(value=>value.trim()).filter(Boolean);
  const config={modules:{antiNuke:$("module-anti").checked,joinProtection:$("module-join").checked,auditMonitoring:$("module-audit").checked},logChannelId:$("log-channel").value||null,trustedUserIds:trusted,thresholds:{actions:Number($("threshold-actions").value),seconds:Number($("threshold-seconds").value),joins:Number($("threshold-joins").value),joinSeconds:Number($("threshold-join-seconds").value)}};
  try{const result=await api("/api/customer/config",{method:"POST",body:JSON.stringify({guildId:selectedServerId,config})});currentConfig=result.config;message.textContent="Saved. Elixe will apply these settings.";setText("config-status","Saved");$("config-status").className="tag good"}
  catch(error){message.textContent=error.message;message.className="config-hint error";setText("config-status","Save failed");$("config-status").className="tag warn"}
