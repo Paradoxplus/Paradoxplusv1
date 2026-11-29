@@ -300,8 +300,23 @@ function embedToPlainText(embed) {
   return output.length > 1750 ? output.slice(0, 1735).trimEnd() + "\n… details shortened" : output;
 }
 
+function frameServerMessage(value, guild) {
+  if (typeof value !== "string" || !value.trim() || !guild) return value;
+  const body = value.trim();
+  if (/^\*\*ELIXE\s*[•|—-]\s*SERVER (?:MODERATION|SECURITY)\*\*/i.test(body)) return body;
+  // Keep longer reports intact rather than squeezing them under extra branding.
+  if (body.length > 1760) return body;
+  const rule = "━━━━━━━━━━━━━━━━━━━━━━━━";
+  const header = "**ELIXE • SERVER MODERATION**";
+  const footer = "-# ELIXE • Server tools";
+  return header + "\n" + rule + "\n" + body + "\n" + rule + "\n" + footer;
+}
+
 function decorateBotPayload(payload, guild) {
-  if (typeof payload === "string") return decorateText(payload, guild);
+  if (typeof payload === "string") {
+    const text = decorateText(payload, guild, 2000);
+    return frameServerMessage(text, guild);
+  }
   if (!payload || typeof payload !== "object" || Array.isArray(payload)) return payload;
   const result = { ...payload };
   if (typeof result.content === "string") result.content = result.content
@@ -309,13 +324,14 @@ function decorateBotPayload(payload, guild) {
     .replace(/redeem a code with \x60?\?redeem CODE\x60? to unlock anti-nuke protection/gi, "redeem a code with ?redeem CODE to enable anti-nuke")
     .replace(/This server doesn't have an active Elixe plan\./gi, "This server doesn't have an active Elixe plan.");
   if (Array.isArray(result.embeds) && result.embeds.length) {
-    const embedText = result.embeds.map(embedToPlainText).filter(Boolean).join("\n\n━━━━━━━━━━━━━━━━━━━━\n\n");
+    const embedText = result.embeds.map(embedToPlainText).filter(Boolean).join("\n\n━━━━━━━━━━━━━━━━━━━━━━━━\n\n");
     result.content = [result.content, embedText].filter(Boolean).join("\n\n");
     delete result.embeds;
   }
   if (typeof result.content === "string") {
-    if (result.content.length > 1950) result.content = result.content.slice(0, 1935).trimEnd() + "\n… message shortened";
-    result.content = decorateText(result.content, guild, 2000);
+    if (result.content.length > 1950) result.content = result.content.slice(0, 1935).trimEnd() + "\n… details shortened";
+    const decorated = decorateText(result.content, guild, 2000);
+    result.content = frameServerMessage(decorated, guild);
   }
   if (Array.isArray(result.components)) result.components = decorateComponentText(result.components, guild);
   if (result.poll?.question?.text) {
