@@ -5755,17 +5755,22 @@ client.on(Events.MessageCreate, async message => {
   else if (command === "removerole" || command === "takerole") command = "role-remove";
   if (!command) return;
   const moderationOnlyPrefixCommands = new Set([
-    "antinuke", "kick", "ban", "timeout", "untimeout", "purge", "warn", "warnings",
-    "clear-warnings", "strike", "strikes", "remove-strike", "lock", "unlock", "slowmode",
-    "slowmode-off", "nickname", "nick-reset", "role-add", "role-remove", "unban",
-    "voice-mute", "voice-unmute", "voice-deafen", "voice-undeafen", "disconnect",
-    "move-member", "modlog", "case", "case-reason", "note", "notes", "clear-notes",
-    "softban", "purge-user", "purge-bots", "purge-links", "purge-invites",
-    "purge-attachments", "purge-embeds", "purge-mentions", "purge-stickers",
-    "purge-contains", "hide", "show", "banlist", "unwarn", "clear-reactions", "set-topic"
+    // Help and owner availability controls
+    "help", "rankhelp", "shutdown", "online",
+    // Server moderation
+    "kick", "ban", "unban", "softban", "timeout", "untimeout", "mute", "unmute",
+    "warn", "warnings", "clear-warnings", "unwarn", "strike", "strikes", "remove-strike",
+    "purge", "purge-user", "purge-bots", "purge-links", "purge-invites",
+    "purge-attachments", "purge-embeds", "purge-mentions", "purge-stickers", "purge-contains",
+    "lock", "unlock", "hide", "show", "slowmode", "slowmode-off", "set-topic",
+    "nickname", "nick-reset", "role-add", "role-remove", "banlist",
+    "voice-mute", "voice-unmute", "voice-deafen", "voice-undeafen", "disconnect", "move-member",
+    "modlog", "case", "case-reason", "note", "notes", "clear-notes", "clear-reactions",
+    // Anti-nuke and bot-owner security controls
+    "antinuke", "autoban"
   ]);
   if (!moderationOnlyPrefixCommands.has(command)) return;
-  // ?redeem is handled by the dashboard service and must remain available.
+  // ?redeem remains a dashboard-only activation flow.
   if (command === "redeem") return;
     if (command === "rankhelp" || command === "help") {
       const slashCommands = await message.guild.commands.fetch().catch(() => null);
