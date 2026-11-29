@@ -131,8 +131,17 @@ class Ranks(commands.Cog):
             return await ctx.reply("That role isn't in the configured rank hierarchy. Add it first.", mention_author=False)
         await self.apply(ctx, member, role, "SET", reason)
 
-    @commands.hybrid_command(name="rank-config-add", description="Add a role to the rank hierarchy.")
+    @commands.hybrid_group(name="rank-config", description="Configure the server rank hierarchy.", invoke_without_command=True)
     @commands.guild_only()
+    async def rank_config(self, ctx: commands.Context) -> None:
+        if not self.can_manage(ctx):
+            return await ctx.reply("You need Manage Roles or Administrator.", mention_author=False)
+        config = self.config(ctx.guild.id)
+        ordered = self.ordered(ctx.guild, config)
+        lines = [f"{i}. {role.mention}" for i, (_, role) in enumerate(ordered, 1)]
+        await ctx.reply("\\n".join(lines) or "No ranks configured.", mention_author=False)
+
+    @rank_config.command(name="add", description="Add a role to the rank hierarchy.")
     async def rank_config_add(self, ctx: commands.Context, role: discord.Role) -> None:
         if not self.can_manage(ctx):
             return await ctx.reply("You need Manage Roles or Administrator.", mention_author=False)
@@ -145,6 +154,40 @@ class Ranks(commands.Cog):
         config["ignoredRoleIds"] = [x for x in config["ignoredRoleIds"] if str(x) != str(role.id)]
         await self.bot.save_database()
         await ctx.reply(f"Added {role.mention} to the rank hierarchy.", mention_author=False)
+
+    @rank_config.command(name="remove", description="Remove a role from the rank hierarchy.")
+    async def rank_config_remove(self, ctx: commands.Context, role: discord.Role) -> None:
+        if not self.can_manage(ctx):
+            return await ctx.reply("You need Manage Roles or Administrator.", mention_author=False)
+        config = self.config(ctx.guild.id)
+        before = len(config["ranks"])
+        config["ranks"] = [item for item in config["ranks"] if str(item.get("id")) != str(role.id)]
+        if len(config["ranks"]) == before:
+            return await ctx.reply("That role is not configured as a rank.", mention_author=False)
+        config["ranks"] = [{"id": item["id"], "position": i + 1} for i, item in enumerate(config["ranks"])]
+        await self.bot.save_database()
+        await ctx.reply(f"Removed {role.mention} from rank detection. Existing member roles were not changed.", mention_author=False)
+
+    @rank_config.command(name="ignore", description="Exclude a role from rank detection.")
+    async def rank_config_ignore(self, ctx: commands.Context, role: discord.Role) -> None:
+        if not self.can_manage(ctx):
+            return await ctx.reply("You need Manage Roles or Administrator.", mention_author=False)
+        config = self.config(ctx.guild.id)
+        config["ranks"] = [item for item in config["ranks"] if str(item.get("id")) != str(role.id)]
+        if str(role.id) not in [str(x) for x in config["ignoredRoleIds"]]:
+            config["ignoredRoleIds"].append(str(role.id))
+        config["ranks"] = [{"id": item["id"], "position": i + 1} for i, item in enumerate(config["ranks"])]
+        await self.bot.save_database()
+        await ctx.reply(f"Excluded {role.mention} from rank detection.", mention_author=False)
+
+    @rank_config.command(name="unignore", description="Allow a role to be detected as a rank.")
+    async def rank_config_unignore(self, ctx: commands.Context, role: discord.Role) -> None:
+        if not self.can_manage(ctx):
+            return await ctx.reply("You need Manage Roles or Administrator.", mention_author=False)
+        config = self.config(ctx.guild.id)
+        config["ignoredRoleIds"] = [x for x in config["ignoredRoleIds"] if str(x) != str(role.id)]
+        await self.bot.save_database()
+        await ctx.reply(f"Removed {role.mention} from the exclusion list.", mention_author=False)
 
 
 async def setup(bot: commands.Bot) -> None:
