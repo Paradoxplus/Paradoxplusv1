@@ -1,6 +1,6 @@
 import "dotenv/config";
 import {
-  Client, GatewayIntentBits, Partials, Events, AuditLogEvent, PermissionFlagsBits,
+  Client, BaseGuildTextChannel, BaseInteraction, GatewayIntentBits, Partials, Events, AuditLogEvent, PermissionFlagsBits,
   EmbedBuilder, AttachmentBuilder, ChannelType, ActionRowBuilder, ButtonBuilder, ButtonStyle, StringSelectMenuBuilder, RoleSelectMenuBuilder, ChannelSelectMenuBuilder, ModalBuilder, TextInputBuilder, TextInputStyle
 } from "discord.js";
 import fs from "node:fs/promises";
@@ -185,6 +185,52 @@ const client = new Client({
   intents: [GatewayIntentBits.Guilds, GatewayIntentBits.GuildMembers, GatewayIntentBits.GuildModeration, GatewayIntentBits.GuildMessages, GatewayIntentBits.GuildMessageReactions, GatewayIntentBits.MessageContent, GatewayIntentBits.GuildVoiceStates],
   partials: [Partials.GuildMember, Partials.Message, Partials.Reaction, Partials.User, Partials.Channel]
 });
+
+// Prefix guild-facing bot output with an animated emoji already available in that server.
+function getAnimatedGuildEmoji(guild) {
+  if (!guild?.emojis?.cache) return null;
+  const emoji = guild.emojis.cache.find(item => item.name === "RedCrown" && item.animated && item.available)
+    || guild.emojis.cache.find(item => item.animated && item.available);
+  return emoji?.toString() || null;
+}
+
+function decorateBotPayload(payload, guild) {
+  const emoji = getAnimatedGuildEmoji(guild);
+  if (!emoji) return payload;
+  const decorate = value => {
+    if (typeof value !== "string" || !value.trim() || value.includes(emoji)) return value;
+    return emoji + " " + value;
+  };
+  if (typeof payload === "string") return decorate(payload);
+  if (!payload || typeof payload !== "object" || Array.isArray(payload)) return payload;
+  const result = { ...payload };
+  if (typeof result.content === "string") result.content = decorate(result.content);
+  if (Array.isArray(result.embeds)) {
+    result.embeds = result.embeds.map(embed => {
+      const data = typeof embed?.toJSON === "function" ? embed.toJSON() : { ...embed };
+      if (typeof data.title === "string" && data.title.trim()) data.title = decorate(data.title);
+      else if (typeof data.description === "string" && data.description.trim()) data.description = decorate(data.description);
+      else if (Array.isArray(data.fields) && data.fields.length && typeof data.fields[0].value === "string") {
+        data.fields = [{ ...data.fields[0], value: decorate(data.fields[0].value) }, ...data.fields.slice(1)];
+      }
+      return data;
+    });
+  }
+  return result;
+}
+
+const originalGuildTextSend = BaseGuildTextChannel.prototype.send;
+BaseGuildTextChannel.prototype.send = function (payload) {
+  return originalGuildTextSend.call(this, decorateBotPayload(payload, this.guild));
+};
+for (const method of ["reply", "editReply", "followUp", "update"]) {
+  const original = BaseInteraction.prototype[method];
+  if (typeof original === "function") {
+    BaseInteraction.prototype[method] = function (payload, ...args) {
+      return original.call(this, decorateBotPayload(payload, this.guild), ...args);
+    };
+  }
+}
 
 client.on(Events.GuildAuditLogEntryCreate, entry => { void onElixeAudit(entry).catch(error => console.error("[Elixe audit]", error)); });
 client.on(Events.GuildMemberAdd, member => { void onElixeJoin(member).catch(error => console.error("[Elixe join]", error)); });
@@ -2105,19 +2151,25 @@ async function backupGuildEmojis(guild, reason = "scheduled") {
 
   for (const emoji of emojis.values()) {
     try {
-      const extension = emoji.animated ? "gif" : "png";
-      const fileName = emoji.id + "." + extension;
-      const urls = [
-        emoji.imageURL({ extension, forceStatic: false }),
-        "https://cdn.discordapp.com/emojis/" + emoji.id + "." + extension + "?size=4096&quality=lossless"
+      const preferredExtension = emoji.animated ? "gif" : "png";
+      const candidates = [
+        { extension: preferredExtension, url: emoji.imageURL({ extension: preferredExtension, forceStatic: false }).split("?")[0] + "?size=4096" },
+        { extension: preferredExtension, url: "https://cdn.discordapp.com/emojis/" + emoji.id + "." + preferredExtension + "?size=4096" }
       ];
+      if (emoji.animated) {
+        candidates.push({
+          extension: "png",
+          url: emoji.imageURL({ extension: "png", forceStatic: true }).split("?")[0] + "?size=4096"
+        });
+      }
       let imageBuffer = null;
+      let savedExtension = preferredExtension;
       let lastError = null;
-      for (const url of [...new Set(urls)]) {
+      for (const candidate of candidates) {
         for (let attempt = 1; attempt <= 2; attempt++) {
           try {
-            const response = await fetch(url, {
-              headers: { Accept: "image/avif,image/webp,image/apng,image/svg+xml,image/*,*/*;q=0.8" },
+            const response = await fetch(candidate.url, {
+              headers: { Accept: candidate.extension === "gif" ? "image/gif, */*" : "image/png, */*" },
               signal: AbortSignal.timeout(15000)
             });
             if (!response.ok) throw new Error("CDN returned HTTP " + response.status);
@@ -2128,6 +2180,7 @@ async function backupGuildEmojis(guild, reason = "scheduled") {
             const data = Buffer.from(await response.arrayBuffer());
             if (!data.length) throw new Error("CDN returned an empty image");
             imageBuffer = data;
+            savedExtension = candidate.extension;
             break;
           } catch (error) {
             lastError = error;
@@ -2137,6 +2190,7 @@ async function backupGuildEmojis(guild, reason = "scheduled") {
         if (imageBuffer) break;
       }
       if (!imageBuffer) throw lastError || new Error("All CDN download attempts failed");
+      const fileName = emoji.id + "." + savedExtension;
       await fs.writeFile(path.join(backupDir, fileName), imageBuffer);
       records.push({
         id: emoji.id, name: emoji.name, animated: emoji.animated,
@@ -2144,7 +2198,7 @@ async function backupGuildEmojis(guild, reason = "scheduled") {
         backedUpAt: new Date().toISOString()
       });
     } catch (error) {
-      console.error("[EmojiBackup] Could not back up emoji:", emoji.id, error);
+      console.warn("[EmojiBackup] Skipped emoji that the CDN would not serve:", emoji.id, String(error?.message || error).slice(0, 160));
       failedEmojis.push({
         id: emoji.id,
         name: emoji.name || emoji.id,
