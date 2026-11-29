@@ -53,7 +53,7 @@ export function startDashboard({client,getGuildConfig,saveDatabase,getReliabilit
     console.log("[LinkedRoles] Registered Elixe Owner linked-role metadata.");
    }catch(error){console.error("[LinkedRoles] Metadata registration error:",error);}
   };
-  if(client.isReady()) void register(client); else client.once("ready",readyClient=>void register(readyClient));
+  if(client.isReady()) void register(client); else client.once("clientReady",readyClient=>void register(readyClient));
  }
  const customerPortal=createCustomerPortal({client});
  void customerPortal.init().then(()=>console.log("[Elixe Portal] Customer auth and billing schema ready.")).catch(error=>console.error("[Elixe Portal] Initialization failed:",error));
