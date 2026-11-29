@@ -1,0 +1,32 @@
+<!doctype html>
+<html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><meta name="theme-color" content="#09090f"><title>Elixe Customer Portal</title>
+<style>
+*{box-sizing:border-box}body{margin:0;background:#09090f;color:#f7f5ff;font:15px/1.5 Inter,system-ui,sans-serif}.wrap{max-width:1050px;margin:auto;padding:28px 22px}.top{display:flex;justify-content:space-between;align-items:center;border-bottom:1px solid #292638;padding-bottom:20px}.brand{font-weight:900;letter-spacing:.15em}.brand i{font-style:normal;color:#a78bfa}.btn{border:1px solid #373248;background:#171523;color:#fff;border-radius:11px;padding:11px 15px;font-weight:700;cursor:pointer}.btn.primary{background:linear-gradient(120deg,#c4b5fd,#8b5cf6);color:#100b20;border:0}.hero{padding:48px 0 26px}.muted{color:#aaa6bd}.grid{display:grid;grid-template-columns:repeat(auto-fit,minmax(250px,1fr));gap:14px}.card{background:#12111b;border:1px solid #292638;border-radius:17px;padding:20px}.server{display:flex;gap:13px;align-items:center}.server img,.placeholder{width:46px;height:46px;border-radius:14px;object-fit:cover;background:#28233c;display:grid;place-items:center;font-weight:800}.server h3{margin:0 0 3px;font-size:16px}.pill{font-size:11px;color:#c4b5fd;border:1px solid #55417c;padding:3px 7px;border-radius:20px}.status{padding:18px;border:1px solid #292638;background:#12111b;border-radius:14px;margin:16px 0}.hidden{display:none}.err{color:#fca5a5}.actions{display:flex;gap:8px;flex-wrap:wrap;margin-top:14px}a{color:inherit;text-decoration:none}@media(max-width:600px){.wrap{padding:18px 15px}.top{align-items:flex-start;gap:12px}.hero{padding-top:32px}}
+</style></head><body><div class="wrap">
+<header class="top"><div class="brand">ELIXE <i>SECURITY</i></div><button class="btn" id="logout" hidden>Sign out</button></header>
+<main><div class="hero"><div class="muted">CUSTOMER PORTAL</div><h1 style="font-size:clamp(32px,6vw,48px);line-height:1.05;margin:10px 0">Your servers. Your security.</h1><p class="muted">Sign in with Discord to see the servers you own or manage and connect Elixe.</p></div>
+<section id="login" class="card"><h2>Continue with Discord</h2><p class="muted">Elixe requests your basic profile and server list so it can verify which servers you manage. It never asks for your Discord password.</p><a class="btn primary" href="/auth/discord">Continue with Discord</a></section>
+<section id="portal" class="hidden"><div class="status"><strong id="welcome">Welcome</strong><p class="muted" style="margin:5px 0 0">Only servers where you have Manage Server permission or ownership are listed.</p></div><h2>Your servers</h2><div id="servers" class="grid"></div><p id="message" class="muted"></p></section>
+<section class="card" style="margin-top:22px"><h2>Billing currencies</h2><p class="muted">Elixe is being prepared to support PKR and USD. Checkout is not enabled yet; prices and payment provider configuration are still being finalized.</p><div class="actions"><span class="pill">PKR</span><span class="pill">USD</span></div></section>
+</main></div>
+<script>
+const $=id=>document.getElementById(id);
+async function api(url,options={}){const r=await fetch(url,{...options,headers:{"content-type":"application/json",...(options.headers||{})},credentials:"same-origin"});const d=await r.json().catch(()=>({}));if(!r.ok)throw Error(d.error||"Request failed");return d}
+function text(el,value){el.textContent=value}
+async function load(){
+ try{
+  const me=await api("/api/customer/me");$("login").classList.add("hidden");$("portal").classList.remove("hidden");$("logout").hidden=false;text($("welcome"),"Signed in as "+me.user.username);
+  const data=await api("/api/customer/servers");const root=$("servers");root.replaceChildren();
+  if(!data.servers.length){text($("message"),"No manageable servers were found on this Discord account.");return}
+  for(const server of data.servers){
+   const card=document.createElement("article");card.className="card";const head=document.createElement("div");head.className="server";
+   if(server.icon){const img=document.createElement("img");img.src=server.icon;img.alt="";head.append(img)}else{const icon=document.createElement("div");icon.className="placeholder";text(icon,server.name.slice(0,1).toUpperCase());head.append(icon)}
+   const info=document.createElement("div"),title=document.createElement("h3"),sub=document.createElement("div");text(title,server.name);sub.className="muted";text(sub,server.owner?"Server owner": "Manage Server permission");info.append(title,sub);head.append(info);card.append(head);
+   const actions=document.createElement("div");actions.className="actions";
+   const select=document.createElement("button");select.className="btn primary";text(select,"Select server");select.addEventListener("click",async()=>{try{const result=await api("/api/customer/select-server",{method:"POST",body:JSON.stringify({guildId:server.id})});text($("message"),result.botAdded?"Server selected. Customer configuration is coming next.":"Server verified. Add Elixe to continue.");if(result.inviteUrl){const a=document.createElement("a");a.className="btn";a.href=result.inviteUrl;a.target="_blank";a.rel="noopener";text(a,"Add Elixe");actions.append(a)}}catch(e){text($("message"),e.message)}});actions.append(select);
+   const badge=document.createElement("span");badge.className="pill";text(badge,server.botAdded?"Elixe added":"Bot not added");actions.append(badge);card.append(actions);root.append(card);
+  }
+ }catch(e){if(e.message.includes("Sign in")){$("login").classList.remove("hidden");$("portal").classList.add("hidden")}else{text($("message"),e.message)}}
+}
+$("logout").addEventListener("click",async()=>{await fetch("/auth/discord/logout",{method:"POST",credentials:"same-origin"});location.href="/public"});load();
+</script></body></html>
