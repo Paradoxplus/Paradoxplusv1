@@ -17,13 +17,13 @@ export async function getConfig(id){
  if(cached)configCache.delete(id);
  const {rows}=await pool.query("SELECT config FROM elixe_guild_config WHERE guild_id=$1",[id]);
  const d=defaults(), c=rows[0]?.config??{};
- const result={...d,...c,modules:{...d.modules,...(c.modules??{})},thresholds:{...d.thresholds,...(c.thresholds??{})},trustedUserIds:Array.isArray(c.trustedUserIds)?[...new Set(c.trustedUserIds.filter(x=>/^\\d{15,22}$/.test(x)))].slice(0,100):[]};
+ const result={...d,...c,modules:{...d.modules,...(c.modules??{})},thresholds:{...d.thresholds,...(c.thresholds??{})},trustedUserIds:Array.isArray(c.trustedUserIds)?[...new Set(c.trustedUserIds.filter(x=>/^[0-9]{15,22}$/.test(x)))].slice(0,100):[]};
  cacheConfig(id,result);
  return result;
 }
 export async function saveConfig(id,c){
  const d=defaults();
- const safe={...d,...c,modules:{...d.modules,...(c.modules??{})},thresholds:{...d.thresholds,...(c.thresholds??{})},trustedUserIds:[...new Set((c.trustedUserIds??[]).filter(x=>/^\\d{15,22}$/.test(x)))].slice(0,100)};
+ const safe={...d,...c,modules:{...d.modules,...(c.modules??{})},thresholds:{...d.thresholds,...(c.thresholds??{})},trustedUserIds:[...new Set((c.trustedUserIds??[]).filter(x=>/^[0-9]{15,22}$/.test(x)))].slice(0,100)};
  await pool.query("INSERT INTO elixe_guild_config(guild_id,config) VALUES($1,$2::jsonb) ON CONFLICT(guild_id) DO UPDATE SET config=EXCLUDED.config,updated_at=NOW()",[id,JSON.stringify(safe)]);
  cacheConfig(id,safe);
  return safe;
