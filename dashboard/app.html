@@ -99,7 +99,7 @@ body{background:radial-gradient(ellipse at 78% -12%,rgba(117,74,220,.24),transpa
     <p>See what’s connected, choose a server and manage its protection without digging through complicated settings.</p>
    </div>
    <div class="command-actions">
-    <div class="hero-stat"><strong id="hero-connected">—</strong><span>Servers protected*</span></div>
+    <div class="hero-stat"><strong id="hero-connected">—</strong><span>Connected servers</span></div>
     <a class="btn primary" href="#servers">Manage servers <span aria-hidden="true">↗</span></a>
    </div>
   </section>
@@ -204,7 +204,7 @@ async function load(){
   const me=await api("/api/customer/me");$("login").classList.add("hidden");$("app").classList.remove("hidden");
   const username=me.user?.username||"Discord account";setText("top-name",username);setText("side-name",username);setText("top-avatar",username.slice(0,1).toUpperCase());setText("side-avatar",username.slice(0,1).toUpperCase());
   const data=await api("/api/customer/servers");const servers=Array.isArray(data.servers)?data.servers:[];const connected=servers.filter(s=>s.botAdded).length;
-  setText("server-count",servers.length);setText("connected-count",connected);setText("server-total",servers.length+" server"+(servers.length===1?"":"s"));
+  setText("server-count",servers.length);setText("connected-count",connected);setText("hero-connected",connected);setText("server-total",servers.length+" server"+(servers.length===1?"":"s"));
   setText("connection-value",connected+"/"+servers.length);setText("connection-detail",connected+" of "+servers.length+" manageable servers have Elixe installed.");
   setText("protection-state",connected?"Bot connected":"Not connected");$("protection-state").className="tag "+(connected?"good":"warn");
   if(servers.length){$("setup-server").classList.add("done");$("setup-server").querySelector(".step-no").textContent="✓"}
