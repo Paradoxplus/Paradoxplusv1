@@ -23,6 +23,7 @@ export function createCustomerPortal(){
  async function init(){
   if(!pool)return;
   await pool.query("CREATE TABLE IF NOT EXISTS elixe_customer_sessions(session_hash TEXT PRIMARY KEY,user_id TEXT NOT NULL,username TEXT NOT NULL,avatar TEXT,access_token_enc TEXT NOT NULL,refresh_token_enc TEXT NOT NULL,expires_at TIMESTAMPTZ NOT NULL,created_at TIMESTAMPTZ NOT NULL DEFAULT NOW(),last_seen_at TIMESTAMPTZ NOT NULL DEFAULT NOW())");
+  await pool.query("ALTER TABLE elixe_customer_sessions ADD COLUMN IF NOT EXISTS session_expires_at TIMESTAMPTZ NOT NULL DEFAULT (NOW()+INTERVAL '30 days')");
   await pool.query("CREATE INDEX IF NOT EXISTS elixe_customer_sessions_user_idx ON elixe_customer_sessions(user_id)");
   await pool.query("CREATE TABLE IF NOT EXISTS elixe_billing_prices(plan_key TEXT NOT NULL,currency CHAR(3) NOT NULL CHECK(currency IN ('PKR','USD')),amount_minor BIGINT NOT NULL CHECK(amount_minor>=0),active BOOLEAN NOT NULL DEFAULT TRUE,updated_at TIMESTAMPTZ NOT NULL DEFAULT NOW(),PRIMARY KEY(plan_key,currency))");
   await pool.query("CREATE TABLE IF NOT EXISTS elixe_subscriptions(id BIGSERIAL PRIMARY KEY,user_id TEXT NOT NULL,guild_id TEXT NOT NULL,plan_key TEXT NOT NULL,currency CHAR(3) NOT NULL CHECK(currency IN ('PKR','USD')),status TEXT NOT NULL CHECK(status IN ('pending','active','past_due','cancelled','expired')),provider TEXT,provider_customer_id TEXT,provider_subscription_id TEXT,period_start TIMESTAMPTZ,period_end TIMESTAMPTZ,created_at TIMESTAMPTZ NOT NULL DEFAULT NOW(),updated_at TIMESTAMPTZ NOT NULL DEFAULT NOW(),UNIQUE(provider,provider_subscription_id))");
@@ -35,7 +36,7 @@ export function createCustomerPortal(){
   const raw=parseCookies(req.headers.cookie).elixe_customer;
   if(!raw||!/^[a-f0-9]{64}$/.test(raw))return null;
   const hash=crypto.createHash("sha256").update(raw).digest("hex");
-  const {rows}=await pool.query("SELECT * FROM elixe_customer_sessions WHERE session_hash=$1 AND expires_at>NOW()",[hash]);
+  const {rows}=await pool.query("SELECT * FROM elixe_customer_sessions WHERE session_hash=$1 AND session_expires_at>NOW()",[hash]);
   if(!rows[0])return null;
   await pool.query("UPDATE elixe_customer_sessions SET last_seen_at=NOW() WHERE session_hash=$1",[hash]);
   return {...rows[0],raw,hash};
@@ -72,7 +73,7 @@ export function createCustomerPortal(){
    const userRes=await discordRequest("/users/@me",tokens.access_token),user=await userRes.json().catch(()=>({}));
    if(!userRes.ok||!snowflake(user.id)){res.writeHead(502,{"set-cookie":clear});res.end("Could not verify your Discord account.");return true;}
    const raw=crypto.randomBytes(32).toString("hex"),hash=crypto.createHash("sha256").update(raw).digest("hex");
-   await pool.query("INSERT INTO elixe_customer_sessions(session_hash,user_id,username,avatar,access_token_enc,refresh_token_enc,expires_at) VALUES($1,$2,$3,$4,$5,$6,NOW()+($7||' seconds')::interval)",[hash,user.id,String(user.global_name||user.username||"Discord user").slice(0,100),user.avatar||null,encrypt(tokens.access_token),encrypt(tokens.refresh_token||""),String(tokens.expires_in||604800)]);
+   await pool.query("INSERT INTO elixe_customer_sessions(session_hash,user_id,username,avatar,access_token_enc,refresh_token_enc,expires_at) VALUES($1,$2,$3,$4,$5,$6,NOW()+($7||' seconds')::interval,NOW()+INTERVAL '30 days')",[hash,user.id,String(user.global_name||user.username||"Discord user").slice(0,100),user.avatar||null,encrypt(tokens.access_token),encrypt(tokens.refresh_token||""),String(tokens.expires_in||604800)]);
    res.writeHead(302,{"location":"/app","set-cookie":["elixe_customer="+raw+"; HttpOnly; Secure; SameSite=Lax; Path=/; Max-Age=2592000",clear],"cache-control":"no-store"});res.end();return true;
   }
   if(url.pathname==="/auth/discord/logout"&&req.method==="POST"){
@@ -104,7 +105,7 @@ export function createCustomerPortal(){
      const allowed=Array.isArray(guilds)&&guilds.some(g=>g.id===input.guildId&&(g.owner===true||((BigInt(g.permissions||"0")&BigInt(0x20))===BigInt(0x20))));
      if(!allowed){json(res,403,{error:"You must own the server or have Manage Server permission."});return true;}
      const botIn=client.guilds.cache.has(input.guildId);
-     json(res,200,{ok:true,guildId:input.guildId,botAdded:botIn,inviteRequired:!botIn});return true;
+     json(res,200,{ok:true,guildId:input.guildId,botAdded:botIn,inviteRequired:!botIn,inviteUrl:process.env.ELIXE_INVITE_URL||null});return true;
     }catch{json(res,502,{error:"Could not verify server permissions with Discord."});return true;}
    }
    json(res,404,{error:"Customer endpoint not found."});return true;
