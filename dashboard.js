@@ -4,6 +4,7 @@ import crypto from "node:crypto";
 import fs from "node:fs/promises";
 import { createReadStream } from "node:fs";
 import path from "node:path";
+import { createCustomerPortal } from "./elixe/customer-portal.js";
 const htmlPath = path.join(process.cwd(), "dashboard", "index.html");
 const publicHtmlPath = path.join(process.cwd(), "dashboard", "public.html");
 const json = (res,status,data) => { res.writeHead(status,{"content-type":"application/json; charset=utf-8","cache-control":"no-store"}); res.end(JSON.stringify(data)); };
@@ -53,9 +54,16 @@ export function startDashboard({client,getGuildConfig,saveDatabase,getReliabilit
   };
   if(client.isReady()) void register(client); else client.once("ready",readyClient=>void register(readyClient));
  }
+ const customerPortal=createCustomerPortal();
+ void customerPortal.init().then(()=>console.log("[Elixe Portal] Customer auth and billing schema ready.")).catch(error=>console.error("[Elixe Portal] Initialization failed:",error));
  const server=http.createServer(async(req,res)=>{
   try {
    const url=new URL(req.url,"http://localhost"), cookie=cookies(req.headers.cookie);
+   if(await customerPortal.handle(req,res,url))return;
+   if(req.method==="GET"&&url.pathname==="/app"){
+    const page=await fs.readFile(path.join(process.cwd(),"dashboard","app.html"));
+    res.writeHead(200,{"content-type":"text/html; charset=utf-8","cache-control":"no-store","x-content-type-options":"nosniff"});return res.end(page);
+   }
    if(req.method==="GET"&&url.pathname==="/linked-role"){
     const appId=linkedRoleClientId();
     if(!appId||!linkedRoleClientSecret||!linkedRoleRedirectUri||!linkedRoleStateSecret)return linkedRolePage(res,503,"Elixe linking unavailable","The linked-role OAuth settings are incomplete. Ask the server administrator to configure the application.");
