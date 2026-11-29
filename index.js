@@ -6872,10 +6872,10 @@ async function acquireBotLeaseAndStart() {
 }
 
 await initRecruitmentDatabase();
-await initStore();
 if (!isRecruitmentDatabaseReady()) {
   throw new Error("[Failover] PostgreSQL initialization failed. Bot startup is blocked until Neon is reachable.");
 }
+await initStore();
 
 // Keep the dashboard and health endpoint available on standby hosts too.
 // Only the Discord gateway is controlled by the shared lease.
