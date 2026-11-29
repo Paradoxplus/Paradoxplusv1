@@ -2,7 +2,7 @@ name: Node.js checks
 
 on:
   push:
-    branches: [main]
+    branches: [main, elixe-public-foundation]
   pull_request:
     branches: [main]
 
@@ -19,3 +19,7 @@ jobs:
       - run: node --check deploy-commands.js
       - run: node --check dashboard.js
       - run: node --check recruitment.js
+      - name: Syntax-check Elixe modules
+        run: |
+          for file in elixe/*.js; do node --check "$file"; done
+      - run: npm run test:elixe

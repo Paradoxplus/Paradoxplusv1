@@ -2,6 +2,7 @@ import "dotenv/config";
 import {Client,GatewayIntentBits,Partials,Events,PermissionFlagsBits,EmbedBuilder,ChannelType} from "discord.js";
 import {initStore,getConfig,saveConfig,closeStore} from "./storage.js";
 import {onAudit,onJoin,onSelfUpdate} from "./security.js";
+import {getPerformanceSnapshot} from "./performance.js";
 if(!process.env.DISCORD_TOKEN)throw new Error("DISCORD_TOKEN missing");
 const client=new Client({intents:[GatewayIntentBits.Guilds,GatewayIntentBits.GuildMembers,GatewayIntentBits.GuildModeration],partials:[Partials.GuildMember]});
 const wait=ms=>new Promise(r=>setTimeout(r,ms));
@@ -42,7 +43,8 @@ client.on(Events.InteractionCreate,async i=>{
     {name:"Burst threshold",value:`${c.thresholds.actions} / ${c.thresholds.seconds}s`,inline:true},
     {name:"View Audit Log",value:me.permissions.has(PermissionFlagsBits.ViewAuditLog)?"Ready":"Missing",inline:true},
     {name:"Manage Channels",value:me.permissions.has(PermissionFlagsBits.ManageChannels)?"Ready":"Missing",inline:true},
-    {name:"Automatic punishment",value:"Disabled — alert-first",inline:false}).setTimestamp();
+    {name:"Automatic punishment",value:"Disabled — alert-first",inline:false},
+    {name:"FastResponse decision latency",value:(()=>{const p=getPerformanceSnapshot();return p.sampleCount?`p50 ${p.p50Ms}ms • p95 ${p.p95Ms}ms • p99 ${p.p99Ms}ms\\n≤50ms: ${p.within50MsPercent}% (${p.sampleCount} samples)`:"Collecting samples — no events measured yet."})(),inline:false}).setTimestamp();
    return i.editReply({embeds:[embed]});
   }
   if(s==="logs"){const ch=i.options.getChannel("channel",true);if(!ch.permissionsFor(i.guild.members.me)?.has(PermissionFlagsBits.SendMessages|PermissionFlagsBits.EmbedLinks))throw Error("Elixe cannot send embeds there.");c.logChannelId=ch.id;await saveConfig(i.guildId,c);return i.editReply(`Alerts configured for ${ch}.`);}
