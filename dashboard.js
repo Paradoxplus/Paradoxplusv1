@@ -16,6 +16,22 @@ export function startDashboard({client,getGuildConfig,saveDatabase,getReliabilit
  const pack=v=>{const b=Buffer.from(JSON.stringify(v)).toString("base64url");return b+"."+sign(b);};
  const unpack=v=>{if(!v)return null;const [b,s]=v.split(".");if(!b||!s||!equal(s,sign(b)))return null;try{const x=JSON.parse(Buffer.from(b,"base64url").toString());return x.admin===true&&x.expiresAt>Date.now()?x:null;}catch{return null;}};
  const body=req=>new Promise((resolve,reject)=>{let raw="";req.on("data",c=>{raw+=c;if(raw.length>20000){reject(Error("Request too large"));req.destroy();}});req.on("end",()=>{try{resolve(raw?JSON.parse(raw):{});}catch{reject(Error("Invalid JSON"));}});});
+ const roleReorderSecret=process.env.DASHBOARD_SESSION_SECRET||process.env.LINKED_ROLE_STATE_SECRET||process.env.DISCORD_CLIENT_SECRET;
+ const roleReorderSign=value=>crypto.createHmac("sha256",roleReorderSecret||"disabled").update(value).digest("base64url");
+ const readRoleReorderToken=token=>{
+  if(!roleReorderSecret||typeof token!=="string")return null;
+  const dot=token.lastIndexOf(".");if(dot<1)return null;
+  const payload=token.slice(0,dot),signature=token.slice(dot+1);
+  if(!equal(signature,roleReorderSign(payload)))return null;
+  try{const data=JSON.parse(Buffer.from(payload,"base64url").toString("utf8"));return /^\\d{17,20}$/.test(data.guildId||"")&&/^\\d{17,20}$/.test(data.userId||"")&&data.expiresAt>Date.now()?data:null;}catch{return null;}
+ };
+ const createRoleReorderUrl=(guildId,userId)=>{
+  if(!roleReorderSecret)return null;
+  const payload=Buffer.from(JSON.stringify({guildId,userId,expiresAt:Date.now()+10*60*1000})).toString("base64url");
+  const token=payload+"."+roleReorderSign(payload);
+  const base=(process.env.DASHBOARD_URL||"https://paradoxplusv1-production.up.railway.app").replace(/\\/+$/,"");
+  return base+"/roles-reorder?token="+encodeURIComponent(token);
+ };
  const attempts=new Map();
  const linkedRoleClientId=()=>process.env.DISCORD_CLIENT_ID||process.env.CLIENT_ID||client.application?.id;
  const linkedRoleClientSecret=process.env.DISCORD_CLIENT_SECRET;
@@ -65,6 +81,39 @@ export function startDashboard({client,getGuildConfig,saveDatabase,getReliabilit
     const connectionResponse=await fetch("https://discord.com/api/v10/users/@me/applications/"+appId+"/role-connection",{method:"PUT",headers:{Authorization:"Bearer "+tokenData.access_token,"Content-Type":"application/json"},body:JSON.stringify({platform_name:"Elixe",platform_username:String(user.username||"Discord user").slice(0,100),metadata:{elixe_owner:isOwner?1:0}})});
     if(!connectionResponse.ok){const detail=(await connectionResponse.text()).slice(0,500);console.error("[LinkedRoles] Role connection update failed:",connectionResponse.status,detail);return linkedRolePage(res,502,"Role connection failed","Discord accepted the sign-in but could not save the linked-role status. Please try again later.",{"set-cookie":clearCookie});}
     return linkedRolePage(res,200,isOwner?"Elixe owner verified":"Discord account connected",isOwner?"Your account qualifies for the Elixe Owner linked role. If the server role is configured with the Elixe Owner requirement, Discord can grant it.":"This Discord account is connected, but it does not qualify for the Elixe Owner linked role.",{"set-cookie":clearCookie});
+   }
+   if(req.method==="GET"&&url.pathname==="/roles-reorder"){
+    const access=readRoleReorderToken(url.searchParams.get("token"));
+    if(!access)return linkedRolePage(res,403,"Editor link expired","Run /roles-reorder in Discord to generate a fresh private editor link.");
+    const page=await fs.readFile(path.join(process.cwd(),"dashboard","roles-reorder.html"));
+    res.writeHead(200,{"content-type":"text/html; charset=utf-8","cache-control":"no-store","x-content-type-options":"nosniff","referrer-policy":"no-referrer"});
+    return res.end(page);
+   }
+   if(url.pathname==="/api/roles-reorder"){
+    const token=req.method==="GET"?url.searchParams.get("token"):(await body(req)).token;
+    const access=readRoleReorderToken(token);
+    if(!access)return json(res,403,{error:"Editor link expired. Run /roles-reorder again in Discord."});
+    const guild=client.guilds.cache.get(access.guildId);
+    if(!guild)return json(res,503,{error:"Elixe is not connected to that server right now."});
+    const bot=await guild.members.fetchMe();
+    if(!bot.permissions.has(PermissionFlagsBits.ManageRoles))return json(res,403,{error:"Elixe needs Manage Roles permission."});
+    await guild.roles.fetch();
+    const movable=guild.roles.cache.filter(role=>role.id!==guild.id&&!role.managed&&role.editable&&role.position<bot.roles.highest.position).sort((a,b)=>b.position-a.position);
+    if(req.method==="GET"){
+     return json(res,200,{guildName:guild.name,botHighest:bot.roles.highest.name,roles:movable.map(role=>({id:role.id,name:role.name,color:role.hexColor,position:role.position}))});
+    }
+    if(req.method!=="POST")return json(res,405,{error:"Method not allowed."});
+    const input=await body(req);
+    const ids=Array.isArray(input.roleIds)?input.roleIds.map(String):[];
+    const currentIds=movable.map(role=>role.id);
+    if(ids.length!==currentIds.length||new Set(ids).size!==ids.length||ids.some(id=>!currentIds.includes(id)))return json(res,400,{error:"The role list changed or contains invalid roles. Refresh the editor and try again."});
+    const positions=movable.map(role=>role.position).sort((a,b)=>b-a);
+    try{
+     await guild.roles.setPositions(ids.map((role,idx)=>({role,position:positions[idx]})),"Role hierarchy reordered by Discord user "+access.userId+" through Elixe");
+     await guild.roles.fetch();
+     const updated=ids.map(id=>guild.roles.cache.get(id)).filter(Boolean).map(role=>({id:role.id,name:role.name,color:role.hexColor,position:role.position}));
+     return json(res,200,{ok:true,roles:updated});
+    }catch(error){console.error("[RolesReorder] Drag-and-drop save failed:",error);return json(res,400,{error:"Discord rejected the new order. Check Elixe's role hierarchy and Manage Roles permission."});}
    }
    if(req.method==="GET"&&url.pathname==="/healthz"){const status=await getReliability?.()||{};const healthy=status.database==="Online"&&(status.gateway==="Online"||status.lease==="Standby");return json(res,healthy?200:503,{ok:healthy,...status});}
    if(req.method==="POST"&&url.pathname==="/auth/login"){
@@ -160,4 +209,5 @@ export function startDashboard({client,getGuildConfig,saveDatabase,getReliabilit
   } catch(error){console.error("Dashboard error:",error);if(!res.headersSent)json(res,500,{error:"Dashboard request failed. Check hosting logs."});else res.end();}
  });
  const port=Number(process.env.PORT)||3000;server.listen(port,"0.0.0.0",()=>console.log("Elixe • As single-server dashboard listening on port "+port));
+ return { createRoleReorderUrl };
 }
