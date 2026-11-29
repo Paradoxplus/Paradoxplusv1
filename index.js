@@ -5686,8 +5686,18 @@ client.on(Events.MessageCreate, async message => {
   if (!message.guild || message.author.bot) return;
   const config = getGuildConfig(message.guild.id);
   const prefix = typeof config.prefix === "string" && config.prefix.length >= 1 && config.prefix.length <= 5 ? config.prefix : DEFAULT_PREFIX;
-  const helpAlias = /^\?help(?:\s|$)/i.test(message.content.trim());
-  const availabilityCommand = /^\?(shutdown|online|antinuke\s+setup)$/i.test(message.content.trim());
+  const rawContent = typeof message.content === "string" ? message.content : "";
+  if (message.guild.id === "1572968551973654528") {
+    console.log("[PREFIX DEBUG] MessageCreate", {
+      channelId: message.channelId,
+      hasContent: rawContent.length > 0,
+      contentLength: rawContent.length,
+      isHelp: /^\?help(?:\s|$)/i.test(rawContent.trim()),
+      startsWithPrefix: rawContent.startsWith(prefix)
+    });
+  }
+  const helpAlias = /^\?help(?:\s|$)/i.test(rawContent.trim());
+  const availabilityCommand = /^\?(shutdown|online|antinuke\s+setup)$/i.test(rawContent.trim());
   if (!message.content.startsWith(prefix) && !availabilityCommand && !helpAlias) return;
   const commandPrefix = (availabilityCommand || helpAlias) ? "?" : prefix;
   const args = message.content.slice(commandPrefix.length).trim().split(/\s+/);
@@ -5734,7 +5744,22 @@ client.on(Events.MessageCreate, async message => {
         "[Invite Elixe](https://discord.com/oauth2/authorize?client_id=" + client.user.id + "&scope=bot+applications.commands&permissions=8)  •  " +
         "[Support](https://discord.com/channels/1568943817762017400/1572968553924141166)\n" +
         "-# Powered By ELIXE";
-      return message.reply({ content: helpText, allowedMentions: { repliedUser: false, parse: [] } });
+      console.log("[PREFIX DEBUG] Help handler matched", {
+        guildId: message.guild.id,
+        channelId: message.channelId,
+        helpTextLength: helpText.length
+      });
+      try {
+        await message.reply({ content: helpText, allowedMentions: { repliedUser: false, parse: [] } });
+        console.log("[PREFIX DEBUG] Help reply sent", { channelId: message.channelId });
+      } catch (error) {
+        console.error("[PREFIX DEBUG] Help reply failed", {
+          channelId: message.channelId,
+          code: error?.code,
+          message: error?.message
+        });
+      }
+      return;
     }
   try {
     const entitlement = await getGuildEntitlement(message.guild.id);
