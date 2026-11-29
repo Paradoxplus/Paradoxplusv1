@@ -155,7 +155,9 @@ function renderServer(server){
  bottom.append(note,button);card.append(bottom);return card;
 }
 function setTextOn(el,value){el.textContent=value}
-let selectedServerId=null;\nlet selectedServerName="";\nlet currentConfig=null;
+let selectedServerId=null;
+let selectedServerName="";
+let currentConfig=null;
 async function load(){
  try{
   const me=await api("/api/customer/me");$("login").classList.add("hidden");$("app").classList.remove("hidden");
