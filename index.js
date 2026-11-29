@@ -6756,7 +6756,8 @@ const BOT_INSTANCE_ID = BOT_INSTANCE_LABEL + ":" + crypto.randomUUID();
 const IS_PRIMARY_INSTANCE = BOT_INSTANCE_LABEL === BOT_PRIMARY_INSTANCE_LABEL;
 let activeBotLease = null;
 let botLeaseHeartbeat = null;
-let dashboardStarted = false;\nlet dashboardRoleEditor = null;
+let dashboardStarted = false;
+let dashboardRoleEditor = null;
 
 const wait = ms => new Promise(resolve => setTimeout(resolve, ms));
 
