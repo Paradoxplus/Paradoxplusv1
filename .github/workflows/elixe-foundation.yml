@@ -25,7 +25,7 @@ jobs:
       - uses: actions/setup-node@v4
         with:
           node-version: 20
-      - run: npm ci
+      - run: npm install
       - name: Syntax-check Elixe modules and dashboard server
         run: |
           for file in elixe/*.js dashboard.js; do
