@@ -23,13 +23,13 @@ export function startDashboard({client,getGuildConfig,saveDatabase,getReliabilit
   const dot=token.lastIndexOf(".");if(dot<1)return null;
   const payload=token.slice(0,dot),signature=token.slice(dot+1);
   if(!equal(signature,roleReorderSign(payload)))return null;
-  try{const data=JSON.parse(Buffer.from(payload,"base64url").toString("utf8"));return /^\\d{17,20}$/.test(data.guildId||"")&&/^\\d{17,20}$/.test(data.userId||"")&&data.expiresAt>Date.now()?data:null;}catch{return null;}
+  try{const data=JSON.parse(Buffer.from(payload,"base64url").toString("utf8"));return /^\d{17,20}$/.test(data.guildId||"")&&/^\d{17,20}$/.test(data.userId||"")&&data.expiresAt>Date.now()?data:null;}catch{return null;}
  };
  const createRoleReorderUrl=(guildId,userId)=>{
   if(!roleReorderSecret)return null;
   const payload=Buffer.from(JSON.stringify({guildId,userId,expiresAt:Date.now()+10*60*1000})).toString("base64url");
   const token=payload+"."+roleReorderSign(payload);
-  const base=(process.env.DASHBOARD_URL||"https://paradoxplusv1-production.up.railway.app").replace(/\\/+$/,"");
+  const base=(process.env.DASHBOARD_URL||"https://paradoxplusv1-production.up.railway.app").replace(/\/+$/,"");
   return base+"/roles-reorder?token="+encodeURIComponent(token);
  };
  const attempts=new Map();
