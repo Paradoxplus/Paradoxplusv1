@@ -59,18 +59,18 @@ class Backup(commands.Cog):
                     archive.write(path, "persistent-volume/" + rel)
             data = buffer.getvalue()
             if len(data) > MAX_BACKUP_BYTES:
-                return await ctx.followup.send(
+                return await ctx.send(
                     f"Backup is {len(data) / 1024 / 1024:.1f} MB, above the 24 MB safe upload limit. "
                     "Use the Railway persistent-volume backup/export for larger files."
                 )
             file = discord.File(io.BytesIO(data), filename=f"paradoxplus-backup-{datetime.now(timezone.utc):%Y%m%d-%H%M%S}.zip")
-            await ctx.followup.send(
+            await ctx.send(
                 f"Full backup created. Includes guild configuration, PostgreSQL tables, and {len(files)} persistent-volume file(s).",
                 file=file,
             )
         except Exception:
             log.exception("Full backup failed")
-            await ctx.followup.send("Backup failed. Check the bot logs; no restore or production data was changed.")
+            await ctx.send("Backup failed. Check the bot logs; no restore or production data was changed.")
 
     @commands.hybrid_command(name="restore", description="Restore a full Paradoxplus backup archive.")
     @commands.guild_only()
@@ -84,26 +84,26 @@ class Backup(commands.Cog):
         try:
             raw = await attachment.read()
             if len(raw) > MAX_BACKUP_BYTES:
-                return await ctx.followup.send("Backup exceeds the safe restore size limit.")
+                return await ctx.send("Backup exceeds the safe restore size limit.")
             with zipfile.ZipFile(io.BytesIO(raw), "r") as archive:
                 names = archive.namelist()
                 if len(names) > 2000:
-                    return await ctx.followup.send("Backup contains too many files; restore was stopped.")
+                    return await ctx.send("Backup contains too many files; restore was stopped.")
                 if sum(item.file_size for item in archive.infolist()) > 100 * 1024 * 1024:
-                    return await ctx.followup.send("Backup expands beyond the 100 MB safe restore limit.")
+                    return await ctx.send("Backup expands beyond the 100 MB safe restore limit.")
                 for name in names:
                     item = PurePosixPath(name)
                     if item.is_absolute() or ".." in item.parts or name.startswith("\\"):
-                        return await ctx.followup.send("Unsafe path in backup; restore was stopped.")
+                        return await ctx.send("Unsafe path in backup; restore was stopped.")
                 manifest = json.loads(archive.read(MANIFEST))
                 config = json.loads(archive.read(CONFIG))
                 snapshot = json.loads(archive.read(POSTGRES))
                 if manifest.get("format") != "paradoxplus-full-backup-v1":
-                    return await ctx.followup.send("Unsupported backup format.")
+                    return await ctx.send("Unsupported backup format.")
                 if not isinstance(config, dict) or not isinstance(config.get("guilds"), dict):
-                    return await ctx.followup.send("Backup guild configuration is invalid.")
+                    return await ctx.send("Backup guild configuration is invalid.")
                 if snapshot.get("format") != "paradoxplus-postgresql-json-v1":
-                    return await ctx.followup.send("Backup PostgreSQL snapshot is invalid.")
+                    return await ctx.send("Backup PostgreSQL snapshot is invalid.")
                 # Validate every volume path and extract to a fresh staging directory first.
                 if staging.exists():
                     import shutil
@@ -131,15 +131,15 @@ class Backup(commands.Cog):
                     target.parent.mkdir(parents=True, exist_ok=True)
                     shutil.copy2(source, target)
             await self.bot._write_local_cache()
-            await ctx.followup.send(
+            await ctx.send(
                 f"Restore completed: {result['restored']} PostgreSQL row(s) across {result['tables']} table(s), "
                 "guild configuration, and persistent-volume files. Restart the bot to reload every subsystem."
             )
         except (zipfile.BadZipFile, KeyError, ValueError, json.JSONDecodeError) as exc:
-            await ctx.followup.send(f"Restore rejected: {str(exc)[:300]}")
+            await ctx.send(f"Restore rejected: {str(exc)[:300]}")
         except Exception:
             log.exception("Full restore failed")
-            await ctx.followup.send(
+            await ctx.send(
                 "Restore failed. Check logs and verify the database and volume before restarting. "
                 "The database transaction is atomic, but filesystem/config application may need review."
             )
