@@ -17,7 +17,7 @@ The Python entry point is deliberately guarded. It refuses to connect to Discord
 - Shared guild configuration loading from PostgreSQL, with a local JSON cache and atomic cache writes.
 - Primary-presence heartbeat and fenced gateway lease acquire/renew/release. Discord is disconnected if the lease is lost; startup fails closed if PostgreSQL is unavailable.
 - FastAPI dashboard port for the existing dashboard page, login/logout, health endpoint, rank overview, role hierarchy/exclusions, and channel settings.
-- Hybrid prefix/slash commands for recruitment, unrecruitment, recruiter stats/leaderboards, rank promote/demote/setrank, and rank configuration add/remove/ignore/unignore.
+- Hybrid prefix/slash commands for recruitment, unrecruitment, recruiter stats/leaderboards, rank promote/demote/setrank and rank configuration, plus core warn/warnings/unwarn, strike/three-strike demotion, timeout/mute, kick, ban, and purge moderation commands.\n- Owner-only `?shutdown` / `?online` maintenance controls.\n- Mention- and configured-channel-triggered AI chat with per-user cooldowns, bounded channel context, provider error handling, and admin channel controls.
 - GitHub Actions checks for Python compilation and configuration unit tests.
 
 ## Still incomplete — do not enable production
@@ -30,7 +30,7 @@ The original Node.js bot contains substantially more functionality than the curr
 4. Full backup/restore and download flows, including local backup archive handling.
 5. Music integrations and Lavalink behavior.
 6. Full slash-command option parity, permissions, response formatting, command aliases, and event listeners.
-7. AI assistant behavior (mention/channel routing, provider configuration, rate limits, and context controls).
+7. Full AI provider fallback, usage budgets, richer context controls, and production monitoring. The current AI cog needs `AI_API_KEY` (or `OPENAI_API_KEY`), optionally `AI_BASE_URL` and `AI_MODEL`; provider billing/quotas are separate from ChatGPT subscriptions. No provider is guaranteed unlimited.
 8. End-to-end tests against a separate test Discord server and staging PostgreSQL database, plus operational rollback tests.
 
 A feature is not considered migrated merely because a Python command exists. Its permissions, side effects, error handling, persistence, and Discord response behavior must be compared with the Node.js implementation.
