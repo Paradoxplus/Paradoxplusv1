@@ -180,12 +180,29 @@ class Moderation(commands.Cog):
     @commands.hybrid_command(name="mute", description="Alias for a timed member timeout.")
     @commands.guild_only()
     async def mute(self, ctx: commands.Context, member: discord.Member, duration: str = "10m", *, reason: str = "No reason provided") -> None:
-        await self.timeout(ctx, member, duration, reason=reason)
+        delta = duration_delta(duration)
+        if not delta or delta > timedelta(days=28):
+            return await ctx.reply("Use a duration such as 10m, 2h, or 1d (maximum 28 days).", mention_author=False)
+        if not can_moderate(ctx) or not self.hierarchy_ok(ctx, member):
+            return await ctx.reply("You lack permission or cannot moderate that member.", mention_author=False)
+        try:
+            await member.timeout(datetime.now(timezone.utc) + delta, reason=f"{ctx.author}: {reason}")
+        except discord.HTTPException:
+            return await ctx.reply("Discord rejected the timeout. Check permissions and role hierarchy.", mention_author=False)
+        case_id = await self.record_case(ctx, "TIMEOUT", member, f"{duration}: {reason}")
+        await ctx.reply(f"Timed out {member.mention} for {duration}. Case #{case_id}.", mention_author=False)
 
     @commands.hybrid_command(name="unmute", description="Remove a member timeout.")
     @commands.guild_only()
     async def unmute(self, ctx: commands.Context, member: discord.Member, *, reason: str = "Timeout removed") -> None:
-        await self.untimeout(ctx, member, reason=reason)
+        if not can_moderate(ctx) or not self.hierarchy_ok(ctx, member):
+            return await ctx.reply("You lack permission or cannot moderate that member.", mention_author=False)
+        try:
+            await member.timeout(None, reason=f"{ctx.author}: {reason}")
+        except discord.HTTPException:
+            return await ctx.reply("Could not remove that timeout.", mention_author=False)
+        case_id = await self.record_case(ctx, "UNTIMEOUT", member, reason)
+        await ctx.reply(f"Timeout removed for {member.mention}. Case #{case_id}.", mention_author=False)
 
 
 async def setup(bot: commands.Bot) -> None:
