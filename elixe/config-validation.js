@@ -19,7 +19,8 @@ export async function validateCustomerConfig(input,existing,guild){
    const channel=guild.channels.cache.get(id)||await guild.channels.fetch(id).catch(()=>null);
    const me=guild.members.me||await guild.members.fetchMe().catch(()=>null);
    if(!channel||channel.guildId!==guild.id||!channel.isTextBased()||channel.isThread())throw Error("Choose a text channel in this server.");
-   if(!me||!channel.permissionsFor(me)?.has(["SendMessages","EmbedLinks"]))throw Error("Elixe needs Send Messages and Embed Links in the alert channel.");
+   const permissions=me&&channel.permissionsFor(me);
+   if(!permissions?.has("SendMessages")||!permissions.has("EmbedLinks"))throw Error("Elixe needs Send Messages and Embed Links in the alert channel.");
   }
   next.logChannelId=id;
  }
