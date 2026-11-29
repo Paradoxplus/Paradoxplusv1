@@ -3732,11 +3732,10 @@ client.on(Events.InteractionCreate, async interaction => {
       if (interaction.guildId !== ANTI_NUKE_GUILD_ID) {
         return replyError(interaction, "Anti-nuke controls are currently configured for the Elixe • As main server only.");
       }
-      const group = interaction.options.getSubcommandGroup();
       const action = interaction.options.getSubcommand();
       const config = getGuildConfig(interaction.guildId);
 
-      if (group === "whitelist") {
+      if (action.startsWith("user-") || action.startsWith("bot-")) {
         const isBot = action.startsWith("bot-");
         const list = isBot ? config.antiNukeBotWhitelist : config.antiNukeWhitelist;
         const label = isBot ? "trusted bot" : "trusted user";
@@ -3772,7 +3771,38 @@ client.on(Events.InteractionCreate, async interaction => {
         });
       }
 
-      if (group !== "protection") return replyError(interaction, "Unknown anti-nuke command group.");
+      if (action === "setup") {
+        await interaction.deferReply({ ephemeral: true });
+        const botMember = await interaction.guild.members.fetchMe().catch(() => null);
+        const required = [
+          [PermissionFlagsBits.ViewAuditLog, "View Audit Log"],
+          [PermissionFlagsBits.BanMembers, "Ban Members"],
+          [PermissionFlagsBits.KickMembers, "Kick Members"],
+          [PermissionFlagsBits.ManageRoles, "Manage Roles"],
+          [PermissionFlagsBits.ManageChannels, "Manage Channels"],
+          [PermissionFlagsBits.ManageWebhooks, "Manage Webhooks"],
+          [PermissionFlagsBits.ManageGuildExpressions, "Manage Expressions"]
+        ];
+        const missing = required.filter(([permission]) => !botMember?.permissions.has(permission)).map(([, name]) => name);
+        config.antiNukeSetupAt = new Date().toISOString();
+        config.antiNukeSetupBy = interaction.user.id;
+        await saveDatabase();
+        const embed = new EmbedBuilder()
+          .setColor(missing.length ? 0xf0a43c : 0x35b779)
+          .setAuthor({ name: "ELIXE • AS  /  SECURITY SETUP" })
+          .setTitle(missing.length ? "SETUP SAVED · ACTION REQUIRED" : "ANTI-NUKE SETUP COMPLETE")
+          .setDescription(missing.length
+            ? "The setup check is saved, but some protections may be limited until these bot permissions are granted."
+            : "The bot has the required permission set for the configured anti-nuke monitors.")
+          .addFields(
+            { name: "Required permissions", value: missing.length ? "**Missing:** " + missing.join(", ") : "All checked permissions are present.", inline: false },
+            { name: "Next steps", value: "1. Keep Elixe • As above the roles it needs to manage.\n2. Keep View Audit Log enabled.\n3. Review /antinuke status.\n4. Add trusted accounts only when necessary using /antinuke user-add or /antinuke bot-add.", inline: false },
+            { name: "Safety note", value: "Setup does not automatically ban or kick members. Raid join alerts remain alert-only; destructive-action responses follow the current configured safeguards.", inline: false }
+          )
+          .setFooter({ text: "ELIXE • AS  /  SETUP CHECK" })
+          .setTimestamp();
+        return interaction.editReply({ embeds: [embed] });
+      }
       if (action === "status") {
         const backupDir = path.join(DATA_DIR, "channel-backups", interaction.guildId);
         let backupFiles = [];
@@ -5502,6 +5532,29 @@ client.on(Events.MessageCreate, async message => {
     }
     if (config.botOffline) return;
 
+    if (command === "antinuke") {
+      const sub = (args.shift() || "").toLowerCase();
+      if (sub !== "setup") return fail("Usage: ?antinuke setup");
+      if (!isBotOwner(message.author.id)) return fail("Only the configured Elixe • As bot owner can run anti-nuke setup.");
+      if (message.guild.id !== ANTI_NUKE_GUILD_ID) return fail("Anti-nuke setup is currently configured for the Elixe • As main server only.");
+      const botMember = await message.guild.members.fetchMe().catch(() => null);
+      const required = [
+        [PermissionFlagsBits.ViewAuditLog, "View Audit Log"],
+        [PermissionFlagsBits.BanMembers, "Ban Members"],
+        [PermissionFlagsBits.KickMembers, "Kick Members"],
+        [PermissionFlagsBits.ManageRoles, "Manage Roles"],
+        [PermissionFlagsBits.ManageChannels, "Manage Channels"],
+        [PermissionFlagsBits.ManageWebhooks, "Manage Webhooks"],
+        [PermissionFlagsBits.ManageGuildExpressions, "Manage Expressions"]
+      ];
+      const missing = required.filter(([permission]) => !botMember?.permissions.has(permission)).map(([, name]) => name);
+      config.antiNukeSetupAt = new Date().toISOString();
+      config.antiNukeSetupBy = message.author.id;
+      await saveDatabase();
+      return send(missing.length ? "🛡️ ANTI-NUKE SETUP SAVED · ACTION REQUIRED" : "🛡️ ANTI-NUKE SETUP COMPLETE",
+        (missing.length ? "**Missing bot permissions:** " + missing.join(", ") : "All checked bot permissions are present.") +
+        "\n\n**Next:** Keep Elixe • As above the roles it needs to manage, verify /antinuke status, and only whitelist accounts you fully trust. Setup does not automatically ban or kick members.");
+    }
     if (command === "autoban") {
       if (!isBotOwner(message.author.id)) return fail("⛔ Only the bot owner (fearless1.dll) can manage the autoban list. Server owners, administrators, and top roles cannot use this command.");
       const sub = (args.shift() || "").toLowerCase();
