@@ -10,7 +10,8 @@
     "start": "node index.js",
     "deploy": "node deploy-commands.js",
     "start:elixe": "node elixe/index.js",
-    "deploy:elixe": "node elixe/deploy-commands.js"
+    "deploy:elixe": "node elixe/deploy-commands.js",
+    "test:elixe": "node --test elixe/*.test.js"
   },
   "engines": {
     "node": ">=20"
