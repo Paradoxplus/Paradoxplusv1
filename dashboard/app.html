@@ -30,6 +30,35 @@
 @media(max-width:700px){.config-grid{grid-template-columns:1fr}.config-modules{grid-template-columns:1fr}}
 @media(max-width:980px){.workspace-grid{grid-template-columns:1fr}.module-grid{grid-template-columns:repeat(2,minmax(0,1fr))}}
 @media(max-width:700px){.feature-panel{padding:15px}.module-grid{gap:9px}.module-card{padding:13px;min-height:118px}}
+
+/* Elixe visual refresh */
+:root{--bg:#080710;--panel:#100e1b;--panel2:#171326;--line:#29233b;--text:#f7f4ff;--muted:#a49bb8;--accent:#b49aff;--accent2:#855cff;--good:#6ee7b7;--warn:#f2c879;--radius:19px}
+body{background:radial-gradient(ellipse at 78% -12%,rgba(117,74,220,.24),transparent 38%),radial-gradient(ellipse at 0% 35%,rgba(61,39,110,.12),transparent 35%),var(--bg)}
+.sidebar{background:rgba(12,10,20,.94);border-right-color:#211b32;backdrop-filter:blur(18px)}
+.brand{font-size:14px;letter-spacing:.17em}.brand-mark{width:34px;height:34px;border:0;border-radius:11px;background:linear-gradient(145deg,#c1a7ff,#7147db);color:#171022;box-shadow:0 8px 24px #855cff55;font-size:17px}
+.nav-label{color:#756b8b}.nav a{padding:11px 12px;border-radius:11px;color:#b4abc5;transition:.18s}.nav a.active,.nav a:hover{background:linear-gradient(100deg,#2a2040,#1a1627);color:#fff}.nav a.active{box-shadow:inset 3px 0 #b49aff}.nav-icon{color:#b49aff}
+.main{max-width:1600px;padding:34px clamp(20px,3.5vw,56px) 72px}
+.topline{margin-bottom:25px}.page-title{font-size:29px;font-weight:760;letter-spacing:-.045em}.eyebrow{color:#aa91e9;letter-spacing:.16em}.sub{color:#aaa1bb}
+.user-pill{background:#141020;border-color:#302742;padding:7px 14px 7px 8px}.user-pill .avatar,.avatar{background:linear-gradient(145deg,#38285d,#20172f);color:#e2d5ff}
+.btn{border:1px solid #3b3150;background:#191527;border-radius:11px;padding:10px 15px}.btn:hover{border-color:#8e70d1;background:#211a32}.btn.primary{background:linear-gradient(110deg,#c1a7ff,#8c62f0);border:0;color:#171022;box-shadow:0 8px 24px #875cff35}.btn.primary:hover{filter:brightness(1.08)}
+.command-hero{position:relative;overflow:hidden;display:flex;align-items:center;justify-content:space-between;gap:22px;padding:27px 30px;margin:2px 0 23px;border:1px solid #483568;border-radius:23px;background:linear-gradient(112deg,rgba(47,32,75,.96),rgba(22,17,37,.96) 62%,rgba(19,15,31,.96));box-shadow:0 18px 55px rgba(0,0,0,.22)}
+.command-hero:after{content:"";position:absolute;width:280px;height:280px;right:10%;top:-185px;border-radius:50%;border:1px solid #b69aff25;box-shadow:0 0 0 28px #b69aff08,0 0 0 58px #b69aff06,0 0 90px #a17aff30;pointer-events:none}
+.command-copy{position:relative;z-index:1;max-width:640px}.command-kicker{display:flex;align-items:center;gap:8px;color:#d1bfff;font-size:10px;font-weight:800;letter-spacing:.17em;text-transform:uppercase}.command-kicker i{width:7px;height:7px;border-radius:50%;background:#8de4b8;box-shadow:0 0 12px #8de4b8}.command-hero h2{font-size:clamp(24px,3vw,35px);line-height:1.12;letter-spacing:-.05em;margin:12px 0 8px}.command-hero p{margin:0;color:#bcb1d1;font-size:13px;max-width:550px}.command-actions{display:flex;align-items:center;gap:10px;position:relative;z-index:1;flex-wrap:wrap}
+.hero-stat{min-width:112px;padding:12px 15px;border:1px solid #594477;background:#211a32aa;border-radius:14px}.hero-stat strong{display:block;font-size:23px;letter-spacing:-.05em}.hero-stat span{display:block;color:#b5a9ca;font-size:10px;text-transform:uppercase;letter-spacing:.12em}
+.grid{gap:14px}.metric,.panel{background:linear-gradient(145deg,rgba(21,17,33,.98),rgba(15,13,24,.98));border-color:#2b243c;border-radius:18px;box-shadow:0 10px 28px #00000018}.metric{padding:19px 20px;position:relative;overflow:hidden}.metric:before{content:"";position:absolute;inset:0 auto 0 0;width:3px;background:linear-gradient(#b69aff,#7650d7);opacity:.8}.metric-label{color:#b5abc7;font-size:11px;font-weight:650;letter-spacing:.03em}.metric-value{font-size:29px;color:#fff}.metric-note{color:#817792}
+.section-head{margin:35px 0 14px}.section-head h2{font-size:16px;font-weight:750;letter-spacing:-.02em}.section-head p{font-size:12px;color:#948aa7}.tag{background:#171326;border-color:#3a304d;color:#c2b8d0;padding:5px 9px}.tag.good{background:#10281f;border-color:#23553d;color:#8fe0b5}.tag.warn{background:#2a2114;border-color:#57432a;color:#efcb85}
+.workspace-grid{gap:15px;margin-top:16px}.feature-panel{padding:21px}.feature-head h3{font-size:14px}.feature-head p{font-size:11px}.health-row{padding:15px 0;border-color:#292237}.health-icon,.module-symbol{background:linear-gradient(145deg,#302347,#1e182c);color:#cbb8ff;border:1px solid #44335e}.health-icon{width:38px;height:38px;flex-basis:38px;border-radius:12px}.health-copy strong{font-size:12px}.health-copy small{font-size:11px}.health-value{font-size:11px}
+.setup-list{gap:15px}.step-no{width:25px;height:25px;border-color:#55466d;background:#1a1526}.setup-step strong{font-size:12px}.setup-step small{font-size:11px}
+.module-grid{gap:12px}.module-card{padding:17px;min-height:138px;transition:transform .18s,border-color .18s}.module-card:hover{transform:translateY(-3px);border-color:#594477}.module-symbol{width:35px;height:35px;border-radius:11px;font-size:16px}.module-card strong{font-size:12px}.module-card small{font-size:11px;color:#a49ab5}
+.server-grid{gap:14px}.server-card{padding:19px;transition:transform .18s,border-color .18s}.server-card:hover{transform:translateY(-2px);border-color:#594477}.server-icon{width:47px;height:47px;flex-basis:47px;border-radius:14px;background:linear-gradient(145deg,#3a2b58,#20182f)}.server-name{font-size:14px}.server-permission,.server-bottom small{font-size:11px}.server-bottom{border-color:#2b243a}
+.activity-empty,.empty,.loading{background:linear-gradient(120deg,#171326,#100e1a);border:1px dashed #45365d;border-radius:15px;padding:23px;color:#aaa0b6}.activity-empty{font-size:12px}.activity-mark{background:#29203b;color:#c8b5ff;width:38px;height:38px;border-radius:12px}
+.config-panel{padding:22px;border-color:#3a2e50}.config-field label,.config-label{font-size:12px;color:#c8bfd6}.config-field input,.config-field select,.config-field textarea{background:#0d0a16;border-color:#3a304d;border-radius:10px;padding:11px}.config-toggle{background:#171326;border-color:#342a48;border-radius:11px;padding:13px}.config-actions{margin-top:20px}
+.billing{gap:14px}.currency{padding:21px}.currency-code{font-size:25px}.currency p{font-size:12px}.status-line{font-size:12px}
+.login-wrap{max-width:500px}.login-card{background:linear-gradient(145deg,#171326,#100e1a);border-color:#3b2e52;border-radius:22px;box-shadow:0 24px 70px #0005}.login-card h1{font-size:30px}.login-card p{font-size:14px}.login-brand{font-size:16px;color:#fff}
+@media(max-width:900px){.command-hero{align-items:flex-start;flex-direction:column}.command-actions{width:100%}}
+@media(max-width:700px){.main{padding:15px 14px 44px}.mobile-head{padding-bottom:14px}.command-hero{padding:22px 19px;border-radius:19px}.command-hero h2{font-size:25px}.command-actions{align-items:stretch}.hero-stat{flex:1}.topline .page-title{font-size:25px}.grid{gap:9px}.metric{padding:14px}.metric-value{font-size:23px}.section-head{margin-top:27px}.feature-panel{padding:16px}.module-card{min-height:125px}.config-panel{padding:16px}}
+@media(prefers-reduced-motion:reduce){.module-card:hover,.server-card:hover{transform:none}}
+
 </style>
 </head>
 <body>
@@ -61,9 +90,21 @@
  </aside>
  <main class="main">
   <div class="mobile-head"><div class="mobile-brand">ELIXE <span>SECURITY</span></div><button class="btn" id="mobile-logout">Sign out</button></div>
-  <header class="topline"><div><div class="eyebrow">Workspace / Overview</div><h1 class="page-title">Overview</h1><p class="sub">Manage your servers and Elixe subscription.</p></div><div class="user-pill"><div class="avatar" id="top-avatar">E</div><span id="top-name">Discord account</span></div></header>
+  <header class="topline"><div><div class="eyebrow">Workspace / Overview</div><h1 class="page-title">Overview</h1><p class="sub">Your security workspace, at a glance.</p></div><div class="user-pill"><div class="avatar" id="top-avatar">E</div><span id="top-name">Discord account</span></div></header>
+
+  <section class="command-hero" aria-label="Elixe workspace welcome">
+   <div class="command-copy">
+    <div class="command-kicker"><i></i> ELIXE SECURITY PLATFORM</div>
+    <h2>Your Discord servers. One security command center.</h2>
+    <p>See what’s connected, choose a server and manage its protection without digging through complicated settings.</p>
+   </div>
+   <div class="command-actions">
+    <div class="hero-stat"><strong id="hero-connected">—</strong><span>Connected servers</span></div>
+    <a class="btn primary" href="#servers">Manage servers <span aria-hidden="true">↗</span></a>
+   </div>
+  </section>
   <section id="overview">
-   <div class="hero-row"><div><div class="eyebrow">Your workspace</div><h2 class="page-title">Good to have you here.</h2><p class="sub">Here’s the current state of your connected servers.</p></div></div>
+   <div class="hero-row"><div><div class="eyebrow">Your workspace</div><h2 class="page-title">Everything important, in one place.</h2><p class="sub">Start with a server. Elixe keeps each server’s settings separate.</p></div></div>
    <div class="grid">
     <article class="metric"><div class="metric-label">Manageable servers</div><div class="metric-value" id="server-count">—</div><div class="metric-note">Available on this Discord account</div></article>
     <article class="metric"><div class="metric-label">Elixe connected</div><div class="metric-value" id="connected-count">—</div><div class="metric-note">Based on the server list</div></article>
@@ -75,7 +116,7 @@
     <article class="panel feature-panel">
      <div class="feature-head"><div><h3>Protection overview</h3><p>Live connection state from your Discord workspace.</p></div><span class="tag" id="protection-state">Checking</span></div>
      <div class="health-row"><div class="health-icon">◈</div><div class="health-copy"><strong>Elixe bot connection</strong><small id="connection-detail">Checking connected servers…</small></div><span class="health-value" id="connection-value">—</span></div>
-     <div class="health-row"><div class="health-icon">⌁</div><div class="health-copy"><strong>Server configuration</strong><small>Per-server protection controls</small></div><span class="health-value">Coming next</span></div>
+     <div class="health-row"><div class="health-icon">⌁</div><div class="health-copy"><strong>Protection settings</strong><small>Settings available for each connected server</small></div><span class="health-value">Available</span></div>
      <div class="health-row"><div class="health-icon">≋</div><div class="health-copy"><strong>Security event monitoring</strong><small>Event history will appear here when the feed is connected</small></div><span class="health-value">Not connected</span></div>
     </article>
     <article class="panel feature-panel">
@@ -88,18 +129,18 @@
      </div>
     </article>
    </div>
-   <div class="section-head"><div><h2>Protection modules</h2><p>Core areas planned for per-server control.</p></div><span class="tag warn">Controls in development</span></div>
+   <div class="section-head"><div><h2>Protection modules</h2><p>The protection areas you can configure from this workspace.</p></div><span class="tag warn">Alert-first controls</span></div>
    <div class="module-grid">
     <article class="panel module-card"><div class="module-symbol">⌘</div><strong>Anti-nuke</strong><small>Guard against destructive server actions.</small></article>
     <article class="panel module-card"><div class="module-symbol">⇄</div><strong>Role & channel watch</strong><small>Monitor sensitive permission and structure changes.</small></article>
     <article class="panel module-card"><div class="module-symbol">◉</div><strong>Join protection</strong><small>Review unusual member-join activity.</small></article>
     <article class="panel module-card"><div class="module-symbol">⌁</div><strong>Audit monitoring</strong><small>Surface important server events in one feed.</small></article>
    </div>
-   <div class="section-head"><div><h2>Recent activity</h2><p>Security events for your selected workspace.</p></div><span class="tag">No feed connected</span></div>
-   <div class="activity-empty"><span class="activity-mark">≋</span><span>Activity will show here once the customer security-events API is connected. No sample or placeholder events are shown.</span></div>
+   <div class="section-head"><div><h2>Recent activity</h2><p>A live event feed will appear here when connected.</p></div><span class="tag">No feed connected</span></div>
+   <div class="activity-empty"><span class="activity-mark">≋</span><span>No security events are connected to this dashboard yet. This space will populate from real incidents — no fake activity.</span></div>
   </section>
   <section id="servers">
-   <div class="section-head"><div><h2>Your servers</h2><p>Select a server to continue.</p></div><span class="tag" id="server-total">Loading</span></div>
+   <div class="section-head"><div><h2>Your servers</h2><p>Pick a server to open its protection controls.</p></div><span class="tag" id="server-total">Loading</span></div>
    <div id="servers-list" class="server-grid"><div class="loading">Loading your Discord servers…</div></div>
    <div id="message" class="message" role="status" aria-live="polite"></div>
   </section>
@@ -111,7 +152,7 @@
    </div>
   </section>
   <section id="configuration">
-   <div class="section-head"><div><h2>Server configuration</h2><p>Settings are saved separately for each server and applied by the existing Elixe bot.</p></div><span class="tag warn" id="config-status">Select a server</span></div>
+   <div class="section-head"><div><h2>Protection settings</h2><p>Settings are saved separately for each server and applied by the existing Elixe bot.</p></div><span class="tag warn" id="config-status">Select a server</span></div>
    <article class="panel config-panel">
     <div class="feature-head"><div><h3 id="config-server-name">No server selected</h3><p id="config-server-help">Choose a connected server above to manage its protection settings.</p></div></div>
     <div id="config-editor" class="hidden">
@@ -163,7 +204,7 @@ async function load(){
   const me=await api("/api/customer/me");$("login").classList.add("hidden");$("app").classList.remove("hidden");
   const username=me.user?.username||"Discord account";setText("top-name",username);setText("side-name",username);setText("top-avatar",username.slice(0,1).toUpperCase());setText("side-avatar",username.slice(0,1).toUpperCase());
   const data=await api("/api/customer/servers");const servers=Array.isArray(data.servers)?data.servers:[];const connected=servers.filter(s=>s.botAdded).length;
-  setText("server-count",servers.length);setText("connected-count",connected);setText("server-total",servers.length+" server"+(servers.length===1?"":"s"));
+  setText("server-count",servers.length);setText("connected-count",connected);setText("hero-connected",connected);setText("server-total",servers.length+" server"+(servers.length===1?"":"s"));
   setText("connection-value",connected+"/"+servers.length);setText("connection-detail",connected+" of "+servers.length+" manageable servers have Elixe installed.");
   setText("protection-state",connected?"Bot connected":"Not connected");$("protection-state").className="tag "+(connected?"good":"warn");
   if(servers.length){$("setup-server").classList.add("done");$("setup-server").querySelector(".step-no").textContent="✓"}
