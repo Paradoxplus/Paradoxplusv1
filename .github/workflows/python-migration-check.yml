@@ -18,5 +18,7 @@ jobs:
         run: python -m pip install -r requirements.txt
       - name: Compile Python sources
         run: python -m compileall -q paradoxplus
+      - name: Import application modules
+        run: python -c "import paradoxplus.bot, paradoxplus.dashboard, paradoxplus.cogs.recruitment, paradoxplus.cogs.ranks, paradoxplus.cogs.moderation, paradoxplus.cogs.ai_chat"
       - name: Run unit tests
         run: python -m unittest discover -s tests -v
