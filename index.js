@@ -186,14 +186,29 @@ const client = new Client({
   partials: [Partials.GuildMember, Partials.Message, Partials.Reaction, Partials.User, Partials.Channel]
 });
 
-// Prefix guild-facing bot output with an animated emoji already available in that server.
-function getAnimatedGuildEmoji(guild) {
-  if (!guild?.emojis?.cache) return null;
-  const saved = database?.guilds?.[guild.id]?.animatedEmojis;
-  const savedIds = Array.isArray(saved) ? saved.filter(item => item?.animated && item?.id).map(item => item.id) : [];
-  const emoji = savedIds.map(id => guild.emojis.cache.get(id)).find(item => item?.available)
-    || guild.emojis.cache.find(item => item.animated && item.available);
-  return emoji?.toString() || null;
+// Use the saved animated emoji collection from the current server.
+// DMs fall back to Elixe's main server so its fetched emoji set is used there too.
+let animatedEmojiRotation = 0;
+function getAnimatedGuildEmojis(guild) {
+  const sourceGuild = guild?.emojis?.cache
+    ? guild
+    : client.guilds.cache.get("1572968551973654528");
+  if (!sourceGuild?.emojis?.cache) return [];
+  const saved = database?.guilds?.[sourceGuild.id]?.animatedEmojis;
+  if (!Array.isArray(saved)) return [];
+  return saved
+    .filter(item => item?.animated && item?.id)
+    .map(item => sourceGuild.emojis.cache.get(item.id))
+    .filter(emoji => emoji?.available && emoji.animated);
+}
+
+function decorateText(value, guild) {
+  if (typeof value !== "string" || !value.trim()) return value;
+  const emojis = getAnimatedGuildEmojis(guild);
+  if (!emojis.length) return value;
+  const emoji = emojis[animatedEmojiRotation++ % emojis.length].toString();
+  if (value.startsWith(emoji)) return value;
+  return emoji + " " + value;
 }
 
 function cleanEmbedTitle(value) {
@@ -220,36 +235,56 @@ function normalizeEmbedData(embed) {
     else delete data.footer;
   }
   if (data.color === 0x000000) data.color = 0x5865F2;
+  if (typeof data.title === "string") data.title = decorateText(data.title, null);
+  if (typeof data.description === "string") data.description = decorateText(data.description, null);
+  if (data.author?.name) data.author.name = decorateText(data.author.name, null);
+  if (data.footer?.text) data.footer.text = decorateText(data.footer.text, null);
+  if (Array.isArray(data.fields)) {
+    data.fields = data.fields.map(field => ({
+      ...field,
+      ...(typeof field.name === "string" ? { name: decorateText(field.name, null) } : {}),
+      ...(typeof field.value === "string" ? { value: decorateText(field.value, null) } : {})
+    }));
+  }
   return data;
 }
 
+function decorateComponentText(components, guild) {
+  if (!Array.isArray(components)) return components;
+  return components.map(component => {
+    if (!component || typeof component !== "object") return component;
+    const result = { ...component };
+    for (const key of ["label", "placeholder", "description"]) {
+      if (typeof result[key] === "string") result[key] = decorateText(result[key], guild);
+    }
+    if (Array.isArray(result.options)) {
+      result.options = result.options.map(option => ({
+        ...option,
+        ...(typeof option.label === "string" ? { label: decorateText(option.label, guild) } : {}),
+        ...(typeof option.description === "string" ? { description: decorateText(option.description, guild) } : {})
+      }));
+    }
+    if (Array.isArray(result.components)) result.components = decorateComponentText(result.components, guild);
+    return result;
+  });
+}
+
 function decorateBotPayload(payload, guild) {
-  const emoji = getAnimatedGuildEmoji(guild);
-  const decorate = value => {
-    if (!emoji || typeof value !== "string" || !value.trim() || value.includes(emoji)) return value;
-    return emoji + " " + value;
-  };
-  if (typeof payload === "string") return payload;
+  if (typeof payload === "string") return decorateText(payload, guild);
   if (!payload || typeof payload !== "object" || Array.isArray(payload)) return payload;
   const result = { ...payload };
   if (typeof result.content === "string") result.content = result.content
     .replace(/Premium ticket portal published/gi, "Ticket panel posted")
-    .replace(/redeem a code with \`?\?redeem CODE\`? to unlock anti-nuke protection/gi, "redeem a code with ?redeem CODE to enable anti-nuke")
+    .replace(/redeem a code with \x60?\?redeem CODE\x60? to unlock anti-nuke protection/gi, "redeem a code with ?redeem CODE to enable anti-nuke")
     .replace(/This server doesn't have an active Elixe plan\./gi, "This server doesn't have an active Elixe plan.");
-  if (Array.isArray(result.embeds)) {
-    result.embeds = result.embeds.map(embed => {
-      const data = normalizeEmbedData(embed);
-      if (typeof data.title === "string" && data.title.trim()) data.title = decorate(data.title);
-      else if (typeof data.description === "string" && data.description.trim()) data.description = decorate(data.description);
-      else if (Array.isArray(data.fields) && data.fields.length && typeof data.fields[0].value === "string") {
-        data.fields = [{ ...data.fields[0], value: decorate(data.fields[0].value) }, ...data.fields.slice(1)];
-      }
-      return data;
-    });
+  if (typeof result.content === "string") result.content = decorateText(result.content, guild);
+  if (Array.isArray(result.embeds)) result.embeds = result.embeds.map(normalizeEmbedData);
+  if (Array.isArray(result.components)) result.components = decorateComponentText(result.components, guild);
+  if (result.poll?.question?.text) {
+    result.poll = { ...result.poll, question: { ...result.poll.question, text: decorateText(result.poll.question.text, guild) } };
   }
   return result;
 }
-
 const originalUserSend = User.prototype.send;
 if (typeof originalUserSend === "function") {
   User.prototype.send = function (payload, ...args) {
