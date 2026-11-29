@@ -2,35 +2,59 @@
 
 ## Safety status
 
-This branch is an isolated migration workspace. The Node.js implementation on `main` remains the production source of truth. No Railway settings, production environment variables, database rows, or live deployment are changed by this branch.
+This is an isolated migration branch. The Node.js implementation on `main` remains the production source of truth. No Railway deployment, production environment variables, or live database rows have been changed. Do not switch the Railway service to this branch yet.
 
-The Python entry point is deliberately guarded: it refuses to connect to Discord unless `PYTHON_MIGRATION_ENABLE=true` is explicitly set. Do not enable it in production until command, dashboard, persistence, and failover parity tests are complete.
+The Python entry point is deliberately guarded. It refuses to connect to Discord unless `PYTHON_MIGRATION_ENABLE=true` is explicitly set. That flag is for a separate staging bot only until the parity checklist is complete.
 
-## Completed groundwork
+## Implemented on this branch
 
-- Python dependency manifest and package layout.
-- discord.py client configured with the gateway intents enabled by the current Node.js bot.
-- Environment configuration retaining `DISCORD_TOKEN`, `DATABASE_URL`, and `PORT`.
-- Startup guard that prevents accidental production gateway connection.
-- PostgreSQL schema initialization matching the current recruitment, message archive, shared bot state, and gateway lease tables.
-- Python methods for shared JSON state, primary-presence heartbeat, and the existing 20-second fenced lease acquire/renew/release semantics.
+- Python 3.12 dependency manifest and package layout using `discord.py`, `asyncpg`, FastAPI, and Uvicorn.
+- Discord client with the gateway intents used by the current Node.js bot.
+- Shared PostgreSQL schema initialization for recruitment records, message archive, shared state, and gateway lease.
+- Recruitment record/remove/statistics/leaderboard operations.
+- Message create/edit/delete archival and archive retrieval.
+- Database snapshot export/import with an allowlist and transactional restore.
+- Shared guild configuration loading from PostgreSQL, with a local JSON cache and atomic cache writes.
+- Primary-presence heartbeat and fenced gateway lease acquire/renew/release. Discord is disconnected if the lease is lost; startup fails closed if PostgreSQL is unavailable.
+- FastAPI dashboard port for the existing dashboard page, login/logout, health endpoint, rank overview, role hierarchy/exclusions, and channel settings.
+- Hybrid prefix/slash commands for recruitment, unrecruitment, recruiter stats/leaderboards, rank promote/demote/setrank, and rank configuration add/remove/ignore/unignore.
+- GitHub Actions checks for Python compilation and configuration unit tests.
 
-## Not yet migrated
+## Still incomplete — do not enable production
 
-1. Wire PostgreSQL initialization and the lease lifecycle into the Discord process, including primary/standby handoff and graceful shutdown.
-2. Port recruitment CRUD, message archival, and all remaining persistence methods.
-3. Port slash-command registration and interaction handlers.
-4. Port prefix commands, message listeners, moderation, anti-nuke, role tools, tickets, recruitment workflows, giveaways, backups, and music integrations.
-5. Port dashboard routes, authentication, and UI compatibility.
-6. Add automated parity tests and a rollback/runbook, then validate on a separate staging bot and Railway service.
+The original Node.js bot contains substantially more functionality than the currently ported Python subset. In particular, these areas still need porting and parity tests:
 
-A feature is not considered migrated until its behavior and permissions are tested against the Node.js implementation. Do not point a production Discord token at this incomplete branch.
+1. Remaining rank panels, rank history/search/stats/prediction and automated role synchronization.
+2. Moderation commands and systems: warnings, strikes, timeout/mute, ban/kick, moderation cases, purge tools, anti-nuke, content guard, and recovery.
+3. Tickets, welcome flows, self-roles, autoroles, autoresponders, giveaways, spotlight, staff activity, member journey, and server pulse.
+4. Full backup/restore and download flows, including local backup archive handling.
+5. Music integrations and Lavalink behavior.
+6. Full slash-command option parity, permissions, response formatting, command aliases, and event listeners.
+7. AI assistant behavior (mention/channel routing, provider configuration, rate limits, and context controls).
+8. End-to-end tests against a separate test Discord server and staging PostgreSQL database, plus operational rollback tests.
 
-## Local validation
+A feature is not considered migrated merely because a Python command exists. Its permissions, side effects, error handling, persistence, and Discord response behavior must be compared with the Node.js implementation.
+
+## CI and local checks
+
+The branch workflow runs:
 
 ```bash
+python -m pip install -r requirements.txt
 python -m compileall -q paradoxplus
-pip install -r requirements.txt
+python -m unittest discover -s tests -v
 ```
 
-The compile check does not require Discord credentials. Full startup requires staging credentials and a non-production test bot.
+Passing CI confirms syntax and the current small unit-test set only. It does not prove feature parity or safe production readiness.
+
+## Staging checklist
+
+1. Create a separate Discord test bot and a separate staging database.
+2. Configure staging-only `DISCORD_TOKEN`, `DATABASE_URL`, `BOT_INSTANCE_ID`, and dashboard credentials.
+3. Set `PYTHON_MIGRATION_ENABLE=true` only in that staging service.
+4. Verify slash-command sync, prefix handling, dashboard login, database persistence, gateway lease failover, and graceful shutdown.
+5. Complete the remaining feature ports and regression tests.
+6. Compare production and staging backups before any cutover.
+7. Keep the Node.js service available for rollback until the Python deployment is proven stable.
+
+The `Procfile.python` is a reference startup command; it is not wired into the current Railway production service.
