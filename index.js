@@ -5753,10 +5753,12 @@ client.on(Events.MessageCreate, async message => {
     else command = "role-help";
   } else if (command === "addrole" || command === "giverole") command = "role-add";
   else if (command === "removerole" || command === "takerole") command = "role-remove";
+  // Normalize the explicit ?help alias before applying the prefix-command allowlist.
+  if (helpAlias) command = "help";
   if (!command) return;
   const moderationOnlyPrefixCommands = new Set([
     // Help and owner availability controls
-    "help", "rankhelp", "shutdown", "online",
+    "help", "rankhelp", "shutdown", "online", "ping",
     // Server moderation
     "kick", "ban", "unban", "softban", "timeout", "untimeout", "mute", "unmute",
     "warn", "warnings", "clear-warnings", "unwarn", "strike", "strikes", "remove-strike",
