@@ -3308,7 +3308,7 @@ client.on(Events.InteractionCreate, async interaction => {
     }
     await interaction.deferUpdate();
     try {
-      await role.setPosition(nextPosition, "Role hierarchy reordered by " + interaction.user.tag);
+      await role.setPosition(nextPosition, { reason: "Role hierarchy reordered by " + interaction.user.tag });
       const updatedRole = await interaction.guild.roles.fetch(role.id);
       const refreshedBotMember = await interaction.guild.members.fetchMe();
       await interaction.message.edit(buildRolesReorderPayload(interaction.guild, updatedRole, refreshedBotMember, ownerId));
