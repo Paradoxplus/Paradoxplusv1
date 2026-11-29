@@ -1,4 +1,5 @@
 import http from "node:http";
+import { PermissionFlagsBits } from "discord.js";
 import crypto from "node:crypto";
 import fs from "node:fs/promises";
 import { createReadStream } from "node:fs";
