@@ -19,6 +19,6 @@ jobs:
       - name: Compile Python sources
         run: python -m compileall -q paradoxplus
       - name: Import application modules
-        run: python -c "import paradoxplus.bot, paradoxplus.dashboard, paradoxplus.cogs.recruitment, paradoxplus.cogs.ranks, paradoxplus.cogs.moderation, paradoxplus.cogs.ai_chat"
+        run: python -c "import paradoxplus.bot, paradoxplus.dashboard, paradoxplus.cogs.recruitment, paradoxplus.cogs.ranks, paradoxplus.cogs.moderation, paradoxplus.cogs.ai_chat, paradoxplus.cogs.general"
       - name: Run unit tests
         run: python -m unittest discover -s tests -v
