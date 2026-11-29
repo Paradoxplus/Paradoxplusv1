@@ -146,7 +146,7 @@ export function createCustomerPortal({client}={}){
      const allowed=Array.isArray(guilds)&&guilds.some(g=>g.id===input.guildId&&(g.owner===true||((BigInt(g.permissions||"0")&BigInt(0x20))===BigInt(0x20))));
      if(!allowed){json(res,403,{error:"You must own the server or have Manage Server permission."});return true;}
      const botIn=client.guilds.cache.has(input.guildId);
-     json(res,200,{ok:true,guildId:input.guildId,botAdded:botIn,inviteRequired:!botIn,inviteUrl:process.env.ELIXE_INVITE_URL||null});return true;
+     const inviteUrl=process.env.ELIXE_INVITE_URL||(clientId?"https://discord.com/oauth2/authorize?"+new URLSearchParams({client_id:clientId,permissions:"19600",scope:"bot applications.commands",guild_id:input.guildId,disable_guild_select:"true"}).toString():null);\n     json(res,200,{ok:true,guildId:input.guildId,botAdded:botIn,inviteRequired:!botIn,inviteUrl});return true;
     }catch{json(res,502,{error:"Could not verify server permissions with Discord."});return true;}
    }
    json(res,404,{error:"Customer endpoint not found."});return true;
