@@ -2987,6 +2987,20 @@ client.on(Events.MessageReactionRemove, (reaction, user) => {
 
 
 client.on(Events.InteractionCreate, async interaction => {
+  if (interaction.inGuild()) {
+    try {
+      const entitlement = await getGuildEntitlement(interaction.guildId);
+      if (!entitlement.active) {
+        const reply = { content: "Elixe isn't active on this server. Redeem a code with `?redeem CODE`.", ephemeral: true, allowedMentions: { parse: [] } };
+        if (interaction.isRepliable() && !interaction.replied && !interaction.deferred) return interaction.reply(reply);
+        return;
+      }
+    } catch (error) {
+      console.error("[Elixe billing] Could not check subscription:", error.message);
+      if (interaction.isRepliable() && !interaction.replied && !interaction.deferred) return interaction.reply({ content: "Couldn't check this server's subscription. Try again in a moment.", ephemeral: true });
+      return;
+    }
+  }
   if (interaction.customId?.startsWith("pxsetup:")) {
     const parts = interaction.customId.split(":");
     const [, area, action, ownerId] = parts;
@@ -5515,6 +5529,15 @@ client.on(Events.MessageCreate, async message => {
   } else if (command === "addrole" || command === "giverole") command = "role-add";
   else if (command === "removerole" || command === "takerole") command = "role-remove";
   if (!command) return;
+  // ?redeem is handled by the dashboard service and must remain available.
+  if (command === "redeem") return;
+  try {
+    const entitlement = await getGuildEntitlement(message.guild.id);
+    if (!entitlement.active) return message.reply({ content: "Elixe isn't active on this server. Redeem a code with `?redeem CODE`.", allowedMentions: { parse: [] } });
+  } catch (error) {
+    console.error("[Elixe billing] Could not check subscription:", error.message);
+    return message.reply({ content: "Couldn't check this server's subscription. Try again in a moment.", allowedMentions: { parse: [] } });
+  }
   // Do not create a Discord message reference here: the command message may
   // have been deleted by moderation before this response is sent.
   const send = (title, description) => message.channel.send({
