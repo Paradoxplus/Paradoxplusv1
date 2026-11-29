@@ -9,7 +9,7 @@
 <div class="grid"><section class="card"><h2>Assign a plan</h2>
 <div class="field"><label for="user">Discord user ID</label><input id="user" inputmode="numeric" placeholder="17–20 digit user ID" autocomplete="off"></div>
 <div class="field"><label for="guild">Discord server ID</label><input id="guild" inputmode="numeric" placeholder="17–20 digit server ID" autocomplete="off"></div>
-<div class="field"><label for="plan">Subscription plan</label><select id="plan"><option value="free">Free</option><option value="premium">Premium</option><option value="elite">Elite</option></select></div>
+<div class="field"><label for="plan">Subscription plan</label><select id="plan"><option value="pro">Pro</option><option value="elite">Elite</option><option value="enterprise">Enterprise</option></select></div>
 <div class="field"><label for="days">Duration in days</label><input id="days" type="number" min="0" max="3650" value="30"><div class="hint">Set 0 for lifetime access.</div></div>
 <div class="field"><label for="note">Admin note (optional)</label><textarea id="note" maxlength="300" placeholder="Reason for this manual grant"></textarea></div>
 <div class="actions"><button class="btn" id="grant">Grant subscription</button><button class="btn secondary" id="revoke">Revoke active plan</button></div><div class="notice" id="message" role="status"></div>
