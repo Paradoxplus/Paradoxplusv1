@@ -1,5 +1,7 @@
 import crypto from "node:crypto";
 import pg from "pg";
+import {getConfig,saveConfig} from "./storage.js";
+import {validateCustomerConfig} from "./config-validation.js";
 const {Pool}=pg;
 const snowflake=v=>/^\d{17,20}$/.test(String(v||""));
 const json=(res,status,data)=>{res.writeHead(status,{"content-type":"application/json; charset=utf-8","cache-control":"no-store"});res.end(JSON.stringify(data));};
@@ -52,8 +54,10 @@ export function createCustomerPortal({client}={}){
   return data.access_token;
  }
  async function handle(req,res,url){
-  if(req.method==="POST"&&req.headers.origin&&req.headers.host){
-   try{if(new URL(req.headers.origin).host!==req.headers.host){json(res,403,{error:"Invalid request origin."});return true;}}catch{json(res,403,{error:"Invalid request origin."});return true;}
+  if(req.method==="POST"){
+   const origin=req.headers.origin,host=req.headers.host;
+   if(!origin||!host){json(res,403,{error:"A same-origin request is required."});return true;}
+   try{const parsed=new URL(origin),forwarded=String(req.headers["x-forwarded-proto"]||"https").split(",")[0].trim();if(parsed.host!==host||parsed.protocol!==forwarded+":"){json(res,403,{error:"Invalid request origin."});return true;}}catch{json(res,403,{error:"Invalid request origin."});return true;}
   }
   if(!url.pathname.startsWith("/auth/discord")&&!url.pathname.startsWith("/api/customer/")&&!url.pathname.startsWith("/api/billing/"))return false;
   if(!ready){json(res,503,{error:"Customer portal storage is not ready. Configure DATABASE_URL and restart the service."});return true;}
@@ -98,6 +102,28 @@ export function createCustomerPortal({client}={}){
      const manageable=guilds.filter(g=>snowflake(g.id)&&((BigInt(g.permissions||"0")&BigInt(0x20))===BigInt(0x20)||g.owner===true)).map(g=>({id:g.id,name:g.name,icon:g.icon?("https://cdn.discordapp.com/icons/"+g.id+"/"+g.icon+".png?size=128"):null,owner:g.owner===true,botAdded:botGuildIds.has(g.id)}));
      json(res,200,{servers:manageable});return true;
     }catch(error){json(res,401,{error:"Your Discord session needs refreshing. Sign in again."});return true;}
+   }
+   if(url.pathname==="/api/customer/config"&&(req.method==="GET"||req.method==="POST")){
+    let input={};
+    if(req.method==="GET")input.guildId=url.searchParams.get("guildId");
+    else{let raw="";for await(const chunk of req){raw+=chunk;if(raw.length>12000){json(res,413,{error:"Request too large"});return true;}}try{input=JSON.parse(raw||"{}");}catch{json(res,400,{error:"Invalid JSON"});return true;}}
+    if(!snowflake(input.guildId)){json(res,400,{error:"Invalid server ID"});return true;}
+    try{
+     const access=await freshAccess(s),response=await discordRequest("/users/@me/guilds",access),guilds=await response.json().catch(()=>[]);
+     const allowed=Array.isArray(guilds)&&guilds.some(g=>g.id===input.guildId&&(g.owner===true||((BigInt(g.permissions||"0")&BigInt(0x20))===BigInt(0x20))));
+     if(!allowed){json(res,403,{error:"You must own this server or have Manage Server permission."});return true;}
+     const guild=client?.guilds?.cache?.get(input.guildId);
+     if(!guild){json(res,409,{error:"Add Elixe to this server before configuring protection."});return true;}
+     if(req.method==="GET"){
+      const config=await getConfig(input.guildId);
+      const me=guild.members.me||await guild.members.fetchMe().catch(()=>null);
+      const channels=[...guild.channels.cache.values()].filter(ch=>ch.isTextBased()&&!ch.isThread()&&ch.guildId===guild.id&&me&&ch.permissionsFor(me)?.has("SendMessages")&&ch.permissionsFor(me)?.has("EmbedLinks")).map(ch=>({id:ch.id,name:ch.name})).sort((a,b)=>a.name.localeCompare(b.name));
+      json(res,200,{guild:{id:guild.id,name:guild.name},config,channels});return true;
+     }
+     const next=await validateCustomerConfig(input.config,await getConfig(input.guildId),guild);
+     await saveConfig(input.guildId,next);
+     json(res,200,{ok:true,config:next});return true;
+    }catch(error){json(res,400,{error:error.message||"Could not load or save server configuration."});return true;}
    }
    if(url.pathname==="/api/customer/select-server"&&req.method==="POST"){
     let raw="";for await(const chunk of req){raw+=chunk;if(raw.length>4000){json(res,413,{error:"Request too large"});return true;}}
