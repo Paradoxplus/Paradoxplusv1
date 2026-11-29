@@ -1,6 +1,6 @@
 import crypto from "node:crypto";
 import pg from "pg";
-import {getConfig,saveConfig,listSecurityEvents,createSubscriptionCodes,listSubscriptionCodes,revokeSubscriptionCode} from "./storage.js";
+import {getConfig,saveConfig,listSecurityEvents,createSubscriptionCodes,listSubscriptionCodes,revokeSubscriptionCode,getGuildEntitlement} from "./storage.js";
 import {validateCustomerConfig} from "./config-validation.js";
 const {Pool}=pg;
 const snowflake=v=>/^\d{17,20}$/.test(String(v||""));
@@ -179,6 +179,8 @@ export function createCustomerPortal({client}={}){
      const allowed=Array.isArray(guilds)&&guilds.some(g=>g.id===guildId&&(g.owner===true||((BigInt(g.permissions||"0")&BigInt(0x20))===BigInt(0x20))));
      if(!allowed){json(res,403,{error:"You must own this server or have Manage Server permission."});return true;}
      if(!client?.guilds?.cache?.has(guildId)){json(res,409,{error:"Add Elixe to this server before viewing its security activity."});return true;}
+     const entitlement=await getGuildEntitlement(guildId);
+     if(!entitlement.active){json(res,402,{error:"This server has no active Elixe subscription. Redeem a code with ?redeem CODE to unlock protection.",entitlement});return true;}
      const events=await listSecurityEvents(guildId,30);
      json(res,200,{events});return true;
     }catch(error){console.error("[Elixe events API]",error.message);json(res,502,{error:"Could not load this server's security activity."});return true;}
@@ -194,12 +196,14 @@ export function createCustomerPortal({client}={}){
      if(!allowed){json(res,403,{error:"You must own this server or have Manage Server permission."});return true;}
      const guild=client?.guilds?.cache?.get(input.guildId);
      if(!guild){json(res,409,{error:"Add Elixe to this server before configuring protection."});return true;}
+     const entitlement=await getGuildEntitlement(input.guildId);
      if(req.method==="GET"){
       const config=await getConfig(input.guildId);
       const me=guild.members.me||await guild.members.fetchMe().catch(()=>null);
       const channels=[...guild.channels.cache.values()].filter(ch=>ch.isTextBased()&&!ch.isThread()&&ch.guildId===guild.id&&me&&ch.permissionsFor(me)?.has("SendMessages")&&ch.permissionsFor(me)?.has("EmbedLinks")).map(ch=>({id:ch.id,name:ch.name})).sort((a,b)=>a.name.localeCompare(b.name));
-      json(res,200,{guild:{id:guild.id,name:guild.name},config,channels});return true;
+      json(res,200,{guild:{id:guild.id,name:guild.name},config,channels,entitlement});return true;
      }
+     if(!entitlement.active){json(res,402,{error:"An active Elixe subscription is required to change protection settings. Redeem a code with ?redeem CODE.",entitlement});return true;}
      const next=await validateCustomerConfig(input.config,await getConfig(input.guildId),guild);
      await saveConfig(input.guildId,next);
      json(res,200,{ok:true,config:next});return true;
