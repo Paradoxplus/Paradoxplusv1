@@ -6602,33 +6602,17 @@ client.on(Events.MessageCreate, async message => {
       const help = new EmbedBuilder()
         .setColor(0x000000)
         .setDescription(
-          "### Hey, I'm **Elixe • As**\n" +
-          "- **My prefix for this server is** \`" + prefix + "\`\n" +
-          "- **Type** \`" + prefix + "help [context]\` **for more**\n" +
-          "- **Total commands:** \`" + commandCount + "\`\n" +
-          "> **🛡️ \`»\` Security**\n" +
-          "> **👑 \`»\` Permit Commands**\n" +
-          "> **🤖 \`»\` Automod**\n" +
-          "> **🔨 \`»\` Moderation**\n" +
-          "> **🌐 \`»\` General**\n" +
-          "> **✅ \`»\` Verification**\n" +
-          "> **⚙️ \`»\` Utility**\n" +
-          "> **🔗 \`»\` Automations**\n" +
-          "> **💬 \`»\` Autoresponders**\n" +
-          "> **✨ \`»\` Vanity & Tags**\n" +
-          "> **👋 \`»\` Greetings**\n" +
-          "> **🎵 \`»\` Music**\n" +
-          "> **🎉 \`»\` Fun Commands**\n" +
-          "> **🏷️ \`»\` CustomRole**\n" +
-          "> **🔊 \`»\` Voice Commands**\n" +
-          "> **🎫 \`»\` Tickets**\n" +
-          "> **📊 \`»\` Logging**\n" +
-          "> **📡 \`»\` Bot Settings**\n\n" +
-          "**__Pro Tip__**\n" +
-          "Set up greetings and tickets with \`" + prefix + "welcome set\` and \`" + prefix + "ticket set\`. ✨\n\n" +
-          "**🔗 __Links__**\n" +
-          "-# Powered By Elixe • Core"
-        );
+          "## Elixe commands\n" +
+          "Prefix: \`" + prefix + "\`\n" +
+          "Use \`" + prefix + "help [category]\` to find a command.\n" +
+          "Commands: \`" + commandCount + "\`\n\n" +
+          "**Security** · Permit · Automod · Moderation\n" +
+          "**General** · Verification · Utility · Automation\n" +
+          "**Autoresponders** · Vanity · Greetings · Music\n" +
+          "**Fun** · Custom roles · Voice · Tickets · Logging\n" +
+          "**Bot settings**"
+        )
+        .setFooter({ text: "Elixe" });
       const links = new ActionRowBuilder().addComponents(
         new ButtonBuilder()
           .setLabel("Invite me")
