@@ -75,6 +75,7 @@ class ParadoxPlusBot(commands.Bot):
         await self.load_extension("paradoxplus.cogs.recruitment")
         await self.load_extension("paradoxplus.cogs.ranks")
         await self.load_extension("paradoxplus.cogs.moderation")
+        await self.load_extension("paradoxplus.cogs.ai_chat")
         synced = await self.tree.sync()
         log.info("Synced %s application command(s).", len(synced))
         log.info("Python Discord client setup complete; remaining legacy command parity is in progress.")
@@ -115,6 +116,9 @@ class ParadoxPlusBot(commands.Bot):
             return
         if config.get("botOffline"):
             return
+        ai_cog = self.get_cog("AIChat")
+        if ai_cog is not None:
+            await ai_cog.maybe_answer(message)
         await self.process_commands(message)
 
     async def on_message_edit(self, before: discord.Message, after: discord.Message) -> None:
