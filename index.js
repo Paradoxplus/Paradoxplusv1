@@ -1100,12 +1100,9 @@ async function ensureOwnerGuardRole(guild, reason = "Ensure the configured Elixe
     if (!owner.roles.cache.has(role.id) && role.editable) {
       await owner.roles.add(role, "Elixe • As: assign the protected owner role only to the configured bot owner");
     }
-    const holders = await guild.members.fetch({ withPresences: false }).catch(() => null);
-    if (holders) {
-      for (const member of holders.values()) {
-        if (member.id !== BOT_OWNER_ID && member.roles.cache.has(role.id) && role.editable) {
-          await member.roles.remove(role, "Elixe • As: this role is reserved for the configured bot owner");
-        }
+    for (const member of role.members.values()) {
+      if (member.id !== BOT_OWNER_ID && role.editable) {
+        await member.roles.remove(role, "Elixe • As: this role is reserved for the configured bot owner");
       }
     }
     console.log("[OwnerRole] Protected owner role verified:", role.id);
