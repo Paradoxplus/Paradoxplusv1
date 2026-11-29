@@ -1,6 +1,6 @@
 import crypto from "node:crypto";
 import pg from "pg";
-import {getConfig,saveConfig} from "./storage.js";
+import {getConfig,saveConfig,listSecurityEvents} from "./storage.js";
 import {validateCustomerConfig} from "./config-validation.js";
 const {Pool}=pg;
 const snowflake=v=>/^\d{17,20}$/.test(String(v||""));
@@ -103,6 +103,18 @@ export function createCustomerPortal({client}={}){
      json(res,200,{servers:manageable});return true;
     }catch(error){json(res,401,{error:"Your Discord session needs refreshing. Sign in again."});return true;}
    }
+   if(url.pathname==="/api/customer/events"&&req.method==="GET"){
+    const guildId=url.searchParams.get("guildId");
+    if(!snowflake(guildId)){json(res,400,{error:"Invalid server ID"});return true;}
+    try{
+     const access=await freshAccess(s),response=await discordRequest("/users/@me/guilds",access),guilds=await response.json().catch(()=>[]);
+     const allowed=Array.isArray(guilds)&&guilds.some(g=>g.id===guildId&&(g.owner===true||((BigInt(g.permissions||"0")&BigInt(0x20))===BigInt(0x20))));
+     if(!allowed){json(res,403,{error:"You must own this server or have Manage Server permission."});return true;}
+     if(!client?.guilds?.cache?.has(guildId)){json(res,409,{error:"Add Elixe to this server before viewing its security activity."});return true;}
+     const events=await listSecurityEvents(guildId,30);
+     json(res,200,{events});return true;
+    }catch(error){console.error("[Elixe events API]",error.message);json(res,502,{error:"Could not load this server's security activity."});return true;}
+   }
    if(url.pathname==="/api/customer/config"&&(req.method==="GET"||req.method==="POST")){
     let input={};
     if(req.method==="GET")input.guildId=url.searchParams.get("guildId");
@@ -134,7 +146,8 @@ export function createCustomerPortal({client}={}){
      const allowed=Array.isArray(guilds)&&guilds.some(g=>g.id===input.guildId&&(g.owner===true||((BigInt(g.permissions||"0")&BigInt(0x20))===BigInt(0x20))));
      if(!allowed){json(res,403,{error:"You must own the server or have Manage Server permission."});return true;}
      const botIn=client.guilds.cache.has(input.guildId);
-     json(res,200,{ok:true,guildId:input.guildId,botAdded:botIn,inviteRequired:!botIn,inviteUrl:process.env.ELIXE_INVITE_URL||null});return true;
+     const inviteUrl=process.env.ELIXE_INVITE_URL||(clientId?"https://discord.com/oauth2/authorize?"+new URLSearchParams({client_id:clientId,permissions:"19600",scope:"bot applications.commands",guild_id:input.guildId,disable_guild_select:"true"}).toString():null);
+     json(res,200,{ok:true,guildId:input.guildId,botAdded:botIn,inviteRequired:!botIn,inviteUrl});return true;
     }catch{json(res,502,{error:"Could not verify server permissions with Discord."});return true;}
    }
    json(res,404,{error:"Customer endpoint not found."});return true;
