@@ -32,30 +32,30 @@ client.on(Events.GuildMemberAdd,m=>onJoin(m).catch(x=>console.error("[join]",x))
 client.on(Events.GuildMemberUpdate,(a,b)=>onSelfUpdate(a,b).catch(x=>console.error("[self-protection]",x)));
 client.on(Events.InteractionCreate,async i=>{
  if(!i.isChatInputCommand()||i.commandName!=="shield")return;
- if(!authorized(i))return i.reply({content:"You need Manage Server; only the server owner or authorized managers can configure Elixe.",ephemeral:true});
+ if(!authorized(i))return i.reply({content:"You need Manage Server to use this command.",ephemeral:true});
  const entitlement=await getGuildEntitlement(i.guildId);
- if(!entitlement.active)return i.reply({content:"This server has no active Elixe subscription. Redeem a code with ?redeem CODE to unlock protection and settings.",ephemeral:true});
+ if(!entitlement.active)return i.reply({content:"This server doesn’t have an active Elixe plan. Use ?redeem CODE to activate it.",ephemeral:true});
  await i.deferReply({ephemeral:true});
  try{
   const c=await getConfig(i.guildId),s=i.options.getSubcommand();
   if(s==="status"){
-   const me=i.guild.members.me, embed=new EmbedBuilder().setColor(0x8b5cf6).setTitle("Elixe • Antinuke — Status").addFields(
+   const me=i.guild.members.me, embed=new EmbedBuilder().setColor(0x5865F2).setTitle("Elixe • Antinuke — Status").addFields(
     {name:"Alert channel",value:c.logChannelId?`<#${c.logChannelId}>`:"Not configured",inline:true},
     {name:"Trusted users",value:String(c.trustedUserIds.length),inline:true},
     {name:"Burst threshold",value:`${c.thresholds.actions} / ${c.thresholds.seconds}s`,inline:true},
     {name:"View Audit Log",value:me.permissions.has(PermissionFlagsBits.ViewAuditLog)?"Ready":"Missing",inline:true},
     {name:"Manage Channels",value:me.permissions.has(PermissionFlagsBits.ManageChannels)?"Ready":"Missing",inline:true},
     {name:"Automatic punishment",value:"Disabled — alert-first",inline:false},
-    {name:"FastResponse decision latency",value:(()=>{const p=getPerformanceSnapshot();return p.sampleCount?`p50 ${p.p50Ms}ms • p95 ${p.p95Ms}ms • p99 ${p.p99Ms}ms\\n≤50ms: ${p.within50MsPercent}% (${p.sampleCount} samples)`:"Collecting samples — no events measured yet."})(),inline:false}).setTimestamp();
+    {name:"Response time",value:(()=>{const p=getPerformanceSnapshot();return p.sampleCount?`p50 ${p.p50Ms}ms • p95 ${p.p95Ms}ms • p99 ${p.p99Ms}ms\\n≤50ms: ${p.within50MsPercent}% (${p.sampleCount} samples)`:"Collecting samples — no events measured yet."})(),inline:false}).setTimestamp();
    return i.editReply({embeds:[embed]});
   }
   if(s==="logs"){const ch=i.options.getChannel("channel",true);if(!ch.permissionsFor(i.guild.members.me)?.has(PermissionFlagsBits.SendMessages|PermissionFlagsBits.EmbedLinks))throw Error("Elixe cannot send embeds there.");c.logChannelId=ch.id;await saveConfig(i.guildId,c);return i.editReply(`Alerts configured for ${ch}.`);}
   if(s==="trust-add"||s==="trust-remove"){const u=i.options.getUser("user",true);if(u.id===client.user.id)throw Error("Cannot trust itself.");c.trustedUserIds=s==="trust-add"?[...new Set([...c.trustedUserIds,u.id])]:c.trustedUserIds.filter(x=>x!==u.id);await saveConfig(i.guildId,c);return i.editReply(s==="trust-add"?`Trusted <@${u.id}>.`:`Removed <@${u.id}> from trusted users.`);}
   if(s==="trust-list")return i.editReply(c.trustedUserIds.length?c.trustedUserIds.map(x=>`• <@${x}> — \`${x}\``).join("\n"):"Trusted list is empty.");
   if(s==="threshold"){c.thresholds.actions=i.options.getInteger("count",true);await saveConfig(i.guildId,c);return i.editReply(`Alert threshold: ${c.thresholds.actions} actions in 12 seconds.`);}
-  if(s==="lockdown"){if(c.lockdownActive)return i.editReply("A lockdown is already recorded.");const n=await lockdown(i.guild,c);return i.editReply(`Lockdown applied to ${n} text channels. Use /shield unlock after reviewing the incident.`);}
-  if(s==="unlock"){if(!c.lockdownActive)return i.editReply("No Elixe-managed lockdown is recorded.");const n=await unlock(i.guild,c);return i.editReply(`Cleared Elixe-managed restrictions from ${n} channels.`);}
- }catch(e){console.error("[shield-command]",e);return i.editReply({content:`Operation failed safely: ${e.message}`});}
+  if(s==="lockdown"){if(c.lockdownActive)return i.editReply("A lockdown is already active.");const n=await lockdown(i.guild,c);return i.editReply(`Locked ${n} text channels. Use /shield unlock when you’re ready to restore them.`);}
+  if(s==="unlock"){if(!c.lockdownActive)return i.editReply("There isn’t an active lockdown to clear.");const n=await unlock(i.guild,c);return i.editReply(`Restored send permissions in ${n} channels.`);}
+ }catch(e){console.error("[shield-command]",e);return i.editReply({content:`Couldn’t complete that action: ${e.message}`});}
 });
 client.on("error",e=>console.error("[discord]",e));
 process.on("unhandledRejection",e=>console.error("[unhandled]",e));
