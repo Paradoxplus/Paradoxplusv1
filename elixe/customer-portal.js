@@ -6,7 +6,7 @@ const json=(res,status,data)=>{res.writeHead(status,{"content-type":"application
 const html=(res,status,title,message)=>{res.writeHead(status,{"content-type":"text/html; charset=utf-8","cache-control":"no-store","x-content-type-options":"nosniff"});res.end("<!doctype html><meta charset=utf-8><meta name=viewport content='width=device-width,initial-scale=1'><title>"+title+"</title><body style='margin:0;background:#0b0a12;color:#f5f2ff;font:16px system-ui;display:grid;min-height:100vh;place-items:center'><main style='max-width:520px;padding:32px;text-align:center'><h1>"+title+"</h1><p>"+message+"</p><a href='/public' style='color:#c4b5fd'>Return to Elixe</a></main></body>");};
 const parseCookies=h=>Object.fromEntries((h||"").split(";").map(x=>x.trim().split(/=(.*)/s).slice(0,2)).filter(x=>x.length===2));
 const b64=v=>Buffer.from(v).toString("base64url");
-export function createCustomerPortal(){
+export function createCustomerPortal({client}={}){
  const databaseUrl=process.env.DATABASE_URL;
  const clientId=process.env.DISCORD_CLIENT_ID||process.env.CLIENT_ID;
  const clientSecret=process.env.DISCORD_CLIENT_SECRET;
