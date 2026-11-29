@@ -3727,12 +3727,52 @@ client.on(Events.InteractionCreate, async interaction => {
 
     if (interaction.commandName === "antinuke") {
       if (!isBotOwner(interaction.user.id)) {
-        return replyError(interaction, "Only Fearless, the configured Elixe • As bot owner, can manage anti-nuke tools.");
+        return replyError(interaction, "Only the configured Elixe • As bot owner can manage anti-nuke controls.");
       }
-      if (interaction.guildId !== "1572968551973654528") {
-        return replyError(interaction, "Anti-nuke controls are configured for the Elixe • As main server only.");
+      if (interaction.guildId !== ANTI_NUKE_GUILD_ID) {
+        return replyError(interaction, "Anti-nuke controls are currently configured for the Elixe • As main server only.");
       }
+      const group = interaction.options.getSubcommandGroup();
       const action = interaction.options.getSubcommand();
+      const config = getGuildConfig(interaction.guildId);
+
+      if (group === "whitelist") {
+        const isBot = action.startsWith("bot-");
+        const list = isBot ? config.antiNukeBotWhitelist : config.antiNukeWhitelist;
+        const label = isBot ? "trusted bot" : "trusted user";
+        const listTitle = isBot ? "Trusted anti-nuke bots" : "Trusted anti-nuke users";
+        if (action.endsWith("-list")) {
+          const ids = [...new Set(list)];
+          const content = ids.length
+            ? "**" + listTitle + " (" + ids.length + ")**\n" + ids.map((id, index) => (index + 1) + ". <@" + id + "> — \`" + id + "\`").join("\n")
+            : "🛡️ The " + label + " whitelist is empty.";
+          return interaction.reply({ content: content.slice(0, 1900), ephemeral: true, allowedMentions: { parse: [] } });
+        }
+        const target = isBot
+          ? interaction.options.getUser("bot", true)
+          : interaction.options.getUser("user", true);
+        if (isBot && !target.bot) return replyError(interaction, "That account is not a bot. Select a Discord bot account.");
+        if (isBot && target.id === client.user?.id) return replyError(interaction, "Elixe • As is already trusted by its anti-nuke system.");
+        if (!isBot && target.id === BOT_OWNER_ID) return replyError(interaction, "The configured bot owner is already trusted.");
+        const adding = action.endsWith("-add");
+        if (adding) {
+          if (list.includes(target.id)) return interaction.reply({ content: "ℹ️ <@" + target.id + "> is already on the " + label + " whitelist.", ephemeral: true, allowedMentions: { parse: [] } });
+          list.push(target.id);
+        } else {
+          if (!list.includes(target.id)) return interaction.reply({ content: "ℹ️ <@" + target.id + "> is not on the " + label + " whitelist.", ephemeral: true, allowedMentions: { parse: [] } });
+          if (isBot) config.antiNukeBotWhitelist = config.antiNukeBotWhitelist.filter(id => id !== target.id);
+          else config.antiNukeWhitelist = config.antiNukeWhitelist.filter(id => id !== target.id);
+        }
+        await saveDatabase();
+        console.log("[ANTI-NUKE] " + (adding ? "Added" : "Removed") + " trusted " + label + ":", target.id, "by", interaction.user.id);
+        return interaction.reply({
+          content: (adding ? "🛡️ Added " : "✅ Removed ") + "<@" + target.id + "> " + (adding ? "from" : "from") + " the anti-nuke " + (adding ? "trusted " : "") + (isBot ? "bot" : "user") + " whitelist. " + (adding ? "This only exempts the account from anti-nuke enforcement; it does not grant permissions or owner access." : "Anti-nuke enforcement applies to this account again."),
+          ephemeral: true,
+          allowedMentions: { parse: [] }
+        });
+      }
+
+      if (group !== "protection") return replyError(interaction, "Unknown anti-nuke command group.");
       if (action === "status") {
         const backupDir = path.join(DATA_DIR, "channel-backups", interaction.guildId);
         let backupFiles = [];
@@ -3781,7 +3821,7 @@ client.on(Events.InteractionCreate, async interaction => {
       if (action === "backup-now") {
         await interaction.deferReply({ ephemeral: true });
         try {
-          await createGuildChannelBackup(interaction.guild, "manual /antinuke backup by " + interaction.user.id);
+          await createGuildChannelBackup(interaction.guild, "manual /antinuke protection backup by " + interaction.user.id);
           return interaction.editReply("✦ Channel backup complete.");
         } catch (error) {
           console.error("[ANTI-NUKE] Manual backup failed:", error);
