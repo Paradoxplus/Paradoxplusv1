@@ -199,7 +199,7 @@ function getAnimatedGuildEmoji(guild) {
 function cleanEmbedTitle(value) {
   const title = String(value || "").trim();
   if (!title || title !== title.toUpperCase()) return title;
-  return title.toLowerCase().replace(/\\b[a-z][a-z0-9]*/g, word =>
+  return title.toLowerCase().replace(/\b[a-z][a-z0-9]*/g, word =>
     word.length <= 3 && word === word.toUpperCase() ? word : word[0].toUpperCase() + word.slice(1)
   );
 }
@@ -207,11 +207,11 @@ function cleanEmbedTitle(value) {
 function normalizeEmbedData(embed) {
   const data = typeof embed?.toJSON === "function" ? embed.toJSON() : { ...embed };
   if (typeof data.title === "string") data.title = cleanEmbedTitle(data.title);
-  if (data.author?.name && /^elixe\\s*[•|/·-]/i.test(data.author.name.trim())) delete data.author;
+  if (data.author?.name && /^elixe\s*[•|/·-]/i.test(data.author.name.trim())) delete data.author;
   if (data.footer?.text) {
     const footer = String(data.footer.text)
-      .replace(/^elixe\\s*[•|/·-]?\\s*as?\\s*(?:[|•·/-]+)?\\s*/i, "")
-      .replace(/\\s*[|•·/-]+\\s*elixe\\s*[•|/·-]?\\s*as?\\s*$/i, "")
+      .replace(/^elixe\s*[•|/·-]?\s*as?\s*(?:[|•·/-]+)?\s*/i, "")
+      .replace(/\s*[|•·/-]+\s*elixe\s*[•|/·-]?\s*as?\s*$/i, "")
       .trim();
     if (footer) data.footer.text = footer;
     else delete data.footer;
@@ -231,7 +231,7 @@ function decorateBotPayload(payload, guild) {
   const result = { ...payload };
   if (typeof result.content === "string") result.content = result.content
     .replace(/Premium ticket portal published/gi, "Ticket panel posted")
-    .replace(/redeem a code with \`?\\?redeem CODE\`? to unlock anti-nuke protection/gi, "redeem a code with ?redeem CODE to enable anti-nuke")
+    .replace(/redeem a code with \`?\?redeem CODE\`? to unlock anti-nuke protection/gi, "redeem a code with ?redeem CODE to enable anti-nuke")
     .replace(/This server doesn't have an active Elixe plan\\./gi, "This server doesn't have an active Elixe plan.");
   if (Array.isArray(result.embeds)) {
     result.embeds = result.embeds.map(embed => {
@@ -5573,7 +5573,7 @@ const DEFAULT_PREFIX = ".";
 const prefixEmbed = (title, description) => {
   const cleanTitle = String(title || "Elixe").replace(/^[\s✦⚠️🛡️✅🎟️📋🧹🔒🔓👢🔨⏳🎯🌟📨🏓]+/u, "").trim();
   const readableTitle = cleanTitle === cleanTitle.toUpperCase()
-    ? cleanTitle.toLowerCase().replace(/\\b[a-z]/g, char => char.toUpperCase())
+    ? cleanTitle.toLowerCase().replace(/\b[a-z]/g, char => char.toUpperCase())
     : cleanTitle;
   return new EmbedBuilder()
     .setColor(0x5865F2)
@@ -5929,7 +5929,7 @@ client.on(Events.MessageCreate, async message => {
     if (command === "prefix") {
       if (!isBotOwner(message.author.id) && !message.member.permissions.has(PermissionFlagsBits.Administrator) && !message.member.permissions.has(PermissionFlagsBits.ManageGuild)) return fail("You need Manage Server or Administrator to change the prefix.");
       const nextPrefix = (args[0] || "").trim();
-      if (!/^[^\\s]{1,5}$/.test(nextPrefix)) return fail("Usage: " + prefix + "prefix <new-prefix> (1–5 characters, no spaces)");
+      if (!/^[^\s]{1,5}$/.test(nextPrefix)) return fail("Usage: " + prefix + "prefix <new-prefix> (1–5 characters, no spaces)");
       config.prefix = nextPrefix;
       await saveDatabase();
       return send("Prefix updated", "New prefix: `" + nextPrefix + "`.");
