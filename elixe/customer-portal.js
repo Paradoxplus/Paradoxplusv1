@@ -115,7 +115,7 @@ export function createCustomerPortal({client}={}){
     await db.query("BEGIN");
     if(action==="grant"){
      const plan=String(input.plan||"").toLowerCase();
-     if(!["free","premium","elite"].includes(plan)){await db.query("ROLLBACK");json(res,400,{error:"Choose Free, Premium or Elite."});return true;}
+     if(!["pro","elite","enterprise"].includes(plan)){await db.query("ROLLBACK");json(res,400,{error:"Choose Pro, Elite or Enterprise."});return true;}
      const days=Number(input.days??30);
      if(!Number.isInteger(days)||days<0||days>3650){await db.query("ROLLBACK");json(res,400,{error:"Duration must be 0 (lifetime) to 3650 days."});return true;}
      await db.query("UPDATE elixe_subscriptions SET status='cancelled',updated_at=NOW() WHERE user_id=$1 AND guild_id=$2 AND status='active'",[userId,guildId]);
