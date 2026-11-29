@@ -116,6 +116,90 @@ class Moderation(commands.Cog):
         await self.record_case(ctx, "CLEAR_WARNINGS", member, f"Removed {removed} warnings. {reason}")
         await ctx.reply(f"Cleared {removed} active warning(s) for {member.mention}.", mention_author=False)
 
+    @commands.hybrid_command(name="unwarn", description="Remove one active warning.")
+    @commands.guild_only()
+    async def unwarn(self, ctx: commands.Context, member: discord.Member, warning_id: int, *, reason: str = "Removed by staff") -> None:
+        if not can_moderate(ctx) or not self.hierarchy_ok(ctx, member):
+            return await ctx.reply("You lack permission or cannot moderate that member.", mention_author=False)
+        config = self.config(ctx.guild.id)
+        before = len(config["warnings"])
+        config["warnings"] = [x for x in config["warnings"] if not (x.get("memberId") == str(member.id) and int(x.get("id", -1)) == warning_id)]
+        if len(config["warnings"]) == before:
+            return await ctx.reply("That active warning was not found.", mention_author=False)
+        await self.record_case(ctx, "UNWARN", member, f"Warning #{warning_id}: {reason}")
+        await ctx.reply(f"Removed warning #{warning_id} for {member.mention}.", mention_author=False)
+
+    @commands.hybrid_command(name="strike", description="Issue a strike; three strikes trigger a two-rank demotion.")
+    @commands.guild_only()
+    async def strike(self, ctx: commands.Context, member: discord.Member, *, reason: str) -> None:
+        if not can_moderate(ctx) or not self.hierarchy_ok(ctx, member):
+            return await ctx.reply("You lack permission or cannot moderate that member.", mention_author=False)
+        config = self.config(ctx.guild.id)
+        next_id = max((int(x.get("id", 0)) for x in config["strikeHistory"] if isinstance(x, dict)), default=0) + 1
+        record = {"id": next_id, "memberId": str(member.id), "moderatorId": str(ctx.author.id),
+                  "reason": reason[:800], "timestamp": datetime.now(timezone.utc).isoformat()}
+        config["strikes"].append(record)
+        config["strikeHistory"].insert(0, record.copy())
+        del config["strikeHistory"][1000:]
+        active = [x for x in config["strikes"] if x.get("memberId") == str(member.id)]
+        result = f"Strike #{next_id} issued. Active strikes: {len(active)}."
+        if len(active) >= 3:
+            ranks = []
+            for item in config["ranks"]:
+                role_id = item.get("id") if isinstance(item, dict) else None
+                role = ctx.guild.get_role(int(role_id)) if str(role_id).isdigit() else None
+                if role:
+                    ranks.append((item, role))
+            ranks.sort(key=lambda pair: pair[1].position)
+            current = next((i for i in range(len(ranks)-1, -1, -1) if ranks[i][1] in member.roles), -1)
+            destination = current - 2
+            if destination >= 0:
+                role = ranks[destination][1]
+                me = ctx.guild.me
+                if me and role < me.top_role and role.is_assignable():
+                    try:
+                        await member.add_roles(role, reason="Automatic two-rank demotion after three strikes")
+                        config["history"].insert(0, {
+                            "timestamp": datetime.now(timezone.utc).isoformat(), "memberId": str(member.id),
+                            "actorId": str(ctx.author.id), "action": "DEMOTED",
+                            "oldRankId": str(ranks[current][1].id), "newRankId": str(role.id),
+                            "reason": "Automatic demotion after 3 strikes",
+                        })
+                        config["strikes"] = [x for x in config["strikes"] if x.get("memberId") != str(member.id)]
+                        result += f"\nThree strikes reached: added {role.mention} as the two-rank demotion. Active strikes reset."
+                    except discord.HTTPException:
+                        result += "\nThree strikes reached, but the automatic demotion failed. Strikes remain active."
+                else:
+                    result += "\nThree strikes reached, but the target rank is not assignable. Strikes remain active."
+            else:
+                result += "\nThree strikes reached, but two lower configured ranks are unavailable. Strikes remain active."
+        await self.record_case(ctx, "STRIKE", member, reason)
+        await ctx.reply(result, mention_author=False)
+
+    @commands.hybrid_command(name="strikes", description="View a member's active strikes.")
+    @commands.guild_only()
+    async def strikes(self, ctx: commands.Context, member: discord.Member) -> None:
+        if not can_moderate(ctx) and member.id != ctx.author.id:
+            return await ctx.reply("You can only view your own strikes.", mention_author=False)
+        rows = [x for x in self.config(ctx.guild.id)["strikes"] if x.get("memberId") == str(member.id)]
+        details = [f"**#{x['id']}** · {x['reason'][:180]}" for x in rows[-10:]]
+        await ctx.reply(f"Active strikes for {member.mention}: **{len(rows)}**\n" + ("\n".join(details) or "No active strikes."), mention_author=False)
+
+    @commands.hybrid_command(name="remove-strike", description="Remove a member's most recent active strike(s).")
+    @commands.guild_only()
+    async def remove_strike(self, ctx: commands.Context, member: discord.Member,
+                            amount: commands.Range[int, 1, 20] = 1, *, reason: str = "Removed by staff") -> None:
+        if not can_moderate(ctx) or not self.hierarchy_ok(ctx, member):
+            return await ctx.reply("You lack permission or cannot moderate that member.", mention_author=False)
+        config = self.config(ctx.guild.id)
+        member_rows = [x for x in config["strikes"] if x.get("memberId") == str(member.id)]
+        remove_ids = {int(x["id"]) for x in sorted(member_rows, key=lambda x: int(x.get("id", 0)), reverse=True)[:amount]}
+        config["strikes"] = [x for x in config["strikes"] if int(x.get("id", -1)) not in remove_ids]
+        if not remove_ids:
+            return await ctx.reply("That member has no active strikes.", mention_author=False)
+        await self.record_case(ctx, "REMOVE_STRIKE", member, f"Removed {len(remove_ids)} strike(s): {reason}")
+        await ctx.reply(f"Removed {len(remove_ids)} active strike(s) from {member.mention}.", mention_author=False)
+
     @commands.hybrid_command(name="timeout", description="Temporarily timeout a member.")
     @commands.guild_only()
     async def timeout(self, ctx: commands.Context, member: discord.Member, duration: str, *, reason: str = "No reason provided") -> None:
