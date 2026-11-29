@@ -5546,13 +5546,13 @@ const MAX_PROMOTION_RANK_ID = "1572968552313520277";
 const DEFAULT_PREFIX = ".";
 const prefixEmbed = (title, description) => {
   const cleanTitle = String(title || "Elixe").replace(/^[\s✦⚠️🛡️✅🎟️📋🧹🔒🔓👢🔨⏳🎯🌟📨🏓]+/u, "").trim();
-  const readableTitle = cleanTitle === cleanTitle.toUpperCase() ? cleanTitle.toLowerCase().replace(/\\b[a-z]/g, char => char.toUpperCase()) : cleanTitle;
+  const readableTitle = cleanTitle === cleanTitle.toUpperCase()
+    ? cleanTitle.toLowerCase().replace(/\\b[a-z]/g, char => char.toUpperCase())
+    : cleanTitle;
   return new EmbedBuilder()
-    .setColor(0x000000)
-    .setAuthor({ name: "Elixe • As", iconURL: client.user.displayAvatarURL() })
+    .setColor(0x5865F2)
     .setTitle(readableTitle || "Elixe")
-    .setDescription(description)
-    .setFooter({ text: "Elixe • As" });
+    .setDescription(description);
 };
 const mentionedId = (value, role = false) => value?.match(role ? /^<@&(\d+)>$/ : /^<@!?(\d+)>$/)?.[1] || null;
 
@@ -6675,19 +6675,17 @@ client.on(Events.MessageCreate, async message => {
       // 110 recognized prefix command names/aliases, plus registered slash commands.
       const commandCount = 110 + (slashCommands?.size ?? 0);
       const help = new EmbedBuilder()
-        .setColor(0x000000)
+        .setColor(0x5865F2)
+        .setTitle("Commands")
         .setDescription(
-          "## Elixe commands\n" +
           "Prefix: \`" + prefix + "\`\n" +
-          "Use \`" + prefix + "help [category]\` to find a command.\n" +
-          "Commands: \`" + commandCount + "\`\n\n" +
-          "**Security** · Permit · Automod · Moderation\n" +
-          "**General** · Verification · Utility · Automation\n" +
-          "**Autoresponders** · Vanity · Greetings · Music\n" +
-          "**Fun** · Custom roles · Voice · Tickets · Logging\n" +
-          "**Bot settings**"
-        )
-        .setFooter({ text: "Elixe" });
+          "Run \`" + prefix + "help [category]\` for command details.\n" +
+          commandCount + " commands available.\n\n" +
+          "**Security & moderation** · Anti-nuke · Automod · Moderation\n" +
+          "**Server** · Verification · Roles · Utility · Automation\n" +
+          "**Community** · Greetings · Tickets · Giveaways · Music\n" +
+          "**Tools** · Logging · Backups · Voice · Custom commands"
+        );
       const links = new ActionRowBuilder().addComponents(
         new ButtonBuilder()
           .setLabel("Invite me")
