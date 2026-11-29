@@ -90,7 +90,8 @@ export function startDashboard({client,getGuildConfig,saveDatabase,getReliabilit
     return res.end(page);
    }
    if(url.pathname==="/api/roles-reorder"){
-    const token=req.method==="GET"?url.searchParams.get("token"):(await body(req)).token;
+    const input=req.method==="POST"?await body(req):null;
+    const token=req.method==="GET"?url.searchParams.get("token"):input?.token;
     const access=readRoleReorderToken(token);
     if(!access)return json(res,403,{error:"Editor link expired. Run /roles-reorder again in Discord."});
     const guild=client.guilds.cache.get(access.guildId);
@@ -103,8 +104,7 @@ export function startDashboard({client,getGuildConfig,saveDatabase,getReliabilit
      return json(res,200,{guildName:guild.name,botHighest:bot.roles.highest.name,roles:movable.map(role=>({id:role.id,name:role.name,color:role.hexColor,position:role.position}))});
     }
     if(req.method!=="POST")return json(res,405,{error:"Method not allowed."});
-    const input=await body(req);
-    const ids=Array.isArray(input.roleIds)?input.roleIds.map(String):[];
+    const ids=Array.isArray(input?.roleIds)?input.roleIds.map(String):[];
     const currentIds=movable.map(role=>role.id);
     if(ids.length!==currentIds.length||new Set(ids).size!==ids.length||ids.some(id=>!currentIds.includes(id)))return json(res,400,{error:"The role list changed or contains invalid roles. Refresh the editor and try again."});
     const positions=movable.map(role=>role.position).sort((a,b)=>b-a);
