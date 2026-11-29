@@ -12,15 +12,17 @@ async function lockdown(g,c){
  const channels=await g.channels.fetch();
  for(const ch of channels.values()){
   if(!ch?.isTextBased()||ch.isThread()||[ChannelType.GuildVoice,ChannelType.GuildStageVoice].includes(ch.type))continue;
-  if(ch.permissionOverwrites.cache.get(g.roles.everyone.id)?.deny.has(PermissionFlagsBits.SendMessages))continue;
-  try{await ch.permissionOverwrites.edit(g.roles.everyone,{SendMessages:false},{reason:"Elixe emergency lockdown"});changed.push(ch.id);await wait(250);}catch(e){console.error("[lockdown]",ch.id,e.message);}
+  const prior=ch.permissionOverwrites.cache.get(g.roles.everyone.id);
+  const previous=prior?.deny.has(PermissionFlagsBits.SendMessages)?"deny":prior?.allow.has(PermissionFlagsBits.SendMessages)?"allow":"neutral";
+  if(previous==="deny")continue;
+  try{await ch.permissionOverwrites.edit(g.roles.everyone,{SendMessages:false},{reason:"Elixe emergency lockdown"});changed.push({channelId:ch.id,previous});await wait(250);}catch(e){console.error("[lockdown]",ch.id,e.message);}
  }
  c.lockdownSnapshots=changed;c.lockdownActive=true;await saveConfig(g.id,c);return changed.length;
 }
 async function unlock(g,c){
  if(!g.members.me?.permissions.has(PermissionFlagsBits.ManageChannels))throw Error("Elixe needs Manage Channels.");
  let n=0;
- for(const id of c.lockdownSnapshots??[]){const ch=await g.channels.fetch(id).catch(()=>null);if(!ch)continue;try{await ch.permissionOverwrites.edit(g.roles.everyone,{SendMessages:null},{reason:"Elixe lockdown release"});n++;await wait(250);}catch(e){console.error("[unlock]",id,e.message);}}
+ for(const item of c.lockdownSnapshots??[]){const ch=await g.channels.fetch(item.channelId).catch(()=>null);if(!ch)continue;const restore=item.previous==="allow"?true:item.previous==="deny"?false:null;try{await ch.permissionOverwrites.edit(g.roles.everyone,{SendMessages:restore},{reason:"Elixe lockdown release"});n++;await wait(250);}catch(e){console.error("[unlock]",item.channelId,e.message);}}
  c.lockdownSnapshots=[];c.lockdownActive=false;await saveConfig(g.id,c);return n;
 }
 client.once(Events.ClientReady,c=>console.log(`[Elixe • Antinuke] Ready as ${c.user.tag}`));
