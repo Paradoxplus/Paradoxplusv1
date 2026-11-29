@@ -52,10 +52,13 @@ export function createCustomerPortal(){
   return data.access_token;
  }
  async function handle(req,res,url){
+  if(req.method==="POST"&&req.headers.origin&&req.headers.host){
+   try{if(new URL(req.headers.origin).host!==req.headers.host){json(res,403,{error:"Invalid request origin."});return true;}}catch{json(res,403,{error:"Invalid request origin."});return true;}
+  }
   if(!url.pathname.startsWith("/auth/discord")&&!url.pathname.startsWith("/api/customer/")&&!url.pathname.startsWith("/api/billing/"))return false;
   if(!ready){json(res,503,{error:"Customer portal storage is not ready. Configure DATABASE_URL and restart the service."});return true;}
   if(url.pathname==="/auth/discord"&&req.method==="GET"){
-   if(!clientId||!clientSecret||!redirect||!stateSecret||!encryptionKey){json(res,503,{error:"Discord customer sign-in is not configured. Required: DISCORD_CLIENT_ID, DISCORD_CLIENT_SECRET, DASHBOARD_URL (or DISCORD_CUSTOMER_REDIRECT_URI), DASHBOARD_SESSION_SECRET and DASHBOARD_OAUTH_ENCRYPTION_KEY (64 hex characters)."});return true;}
+   if(!clientId||!clientSecret||!redirect||!stateSecret||stateSecret.length<32||!encryptionKey){json(res,503,{error:"Discord customer sign-in is not configured. Required: DISCORD_CLIENT_ID, DISCORD_CLIENT_SECRET, DASHBOARD_URL (or DISCORD_CUSTOMER_REDIRECT_URI), DASHBOARD_SESSION_SECRET and DASHBOARD_OAUTH_ENCRYPTION_KEY (64 hex characters)."});return true;}
    const nonce=crypto.randomBytes(24).toString("hex"),payload=b64(JSON.stringify({nonce,at:Date.now()})),state=payload+"."+hmac(payload);
    res.writeHead(302,{"location":"https://discord.com/oauth2/authorize?"+new URLSearchParams({client_id:clientId,redirect_uri:redirect,response_type:"code",scope:"identify guilds",state,prompt:"consent"}),"set-cookie":"elixe_oauth_state="+nonce+"; HttpOnly; Secure; SameSite=Lax; Path=/auth/discord; Max-Age=600","cache-control":"no-store"});res.end();return true;
   }
