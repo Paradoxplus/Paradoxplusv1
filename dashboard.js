@@ -68,9 +68,9 @@ export function startDashboard({client,getGuildConfig,saveDatabase,getReliabilit
    const result=await redeemSubscriptionCode({code:match[1],userId:message.author.id,guildId:message.guild.id});
    const plan=result.plan.charAt(0).toUpperCase()+result.plan.slice(1);
    const expiry=result.expiresAt?"Expires <t:"+Math.floor(new Date(result.expiresAt).getTime()/1000)+":F>.":"Lifetime access.";
-   return message.reply({content:"**Elixe subscription activated**\nPlan: **"+plan+"**\n"+expiry+"\nThis code can no longer be redeemed.",allowedMentions:{parse:[]}});
+   return message.reply({content:"Code redeemed. **"+plan+"** is now active for this server. "+expiry,allowedMentions:{parse:[]}});
   }catch(error){
-   return message.reply({content:"**Code redemption failed**\n"+String(error.message||"Could not redeem this code.").slice(0,300),allowedMentions:{parse:[]}});
+   return message.reply({content:String(error.message||"Could not redeem that code.").slice(0,300),allowedMentions:{parse:[]}});
   }
  };
  client.on("messageCreate",redeemHandler);
