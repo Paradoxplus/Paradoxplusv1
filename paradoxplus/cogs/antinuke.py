@@ -1,6 +1,7 @@
 """Audit-log based anti-nuke protection for the configured production guild."""
 from __future__ import annotations
 import logging, time
+from datetime import timedelta
 from collections import defaultdict, deque
 import discord
 from discord.ext import commands
@@ -142,7 +143,7 @@ class AntiNuke(commands.Cog):
     @commands.Cog.listener()
     async def on_member_ban(self,guild,user):
         if guild.id!=PROTECTED_GUILD_ID: return
-        await discord.utils.sleep_until(discord.utils.utcnow()+discord.utils.timedelta(seconds=1))
+        await discord.utils.sleep_until(discord.utils.utcnow()+timedelta(seconds=1))
         try:
             async for entry in guild.audit_logs(limit=50,action=discord.AuditLogAction.ban):
                 if (discord.utils.utcnow()-entry.created_at).total_seconds()>12: break
