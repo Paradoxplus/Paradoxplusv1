@@ -60,6 +60,10 @@ export function startDashboard({client,getGuildConfig,saveDatabase,getReliabilit
   try {
    const url=new URL(req.url,"http://localhost"), cookie=cookies(req.headers.cookie);
    if(await customerPortal.handle(req,res,url))return;
+   if(req.method==="GET"&&url.pathname==="/admin"){
+    const page=await fs.readFile(path.join(process.cwd(),"dashboard","admin.html"));
+    res.writeHead(200,{"content-type":"text/html; charset=utf-8","cache-control":"no-store","x-content-type-options":"nosniff"});return res.end(page);
+   }
    if(req.method==="GET"&&url.pathname==="/app"){
     const page=await fs.readFile(path.join(process.cwd(),"dashboard","app.html"));
     res.writeHead(200,{"content-type":"text/html; charset=utf-8","cache-control":"no-store","x-content-type-options":"nosniff"});return res.end(page);
