@@ -2456,7 +2456,7 @@ function startHourlyChannelBackups(clientInstance) {
   }, 60 * 60 * 1000);
 }
 
-client.once(Events.ClientReady, async readyClient => {
+client.once("clientReady", async readyClient => {
   void expireTemporaryRoles().catch(error => console.error("[TempRole] Startup expiry check failed:", error));
   setInterval(() => { void expireTemporaryRoles().catch(error => console.error("[TempRole] Expiry worker failed:", error)); }, 30 * 1000);
   const nicknameGuild = await readyClient.guilds.fetch(MEMBER_COUNTER_GUILD_ID).catch(() => null);
