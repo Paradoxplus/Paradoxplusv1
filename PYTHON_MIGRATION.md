@@ -18,16 +18,16 @@ The Python entry point is deliberately guarded. It refuses to connect to Discord
 - Primary-presence heartbeat and fenced gateway lease acquire/renew/release. Discord is disconnected if the lease is lost; startup fails closed if PostgreSQL is unavailable.
 - FastAPI dashboard port for the existing dashboard page, login/logout, health endpoint, rank overview, role hierarchy/exclusions, and channel settings.
 - Hybrid prefix/slash commands for recruitment, unrecruitment, recruiter stats/leaderboards, rank promote/demote/setrank and rank configuration, plus core warn/warnings/unwarn, strike/three-strike demotion, timeout/mute, kick, ban, and purge moderation commands, as well as ping, help, and configurable prefix commands.\n- Owner-only `?shutdown` / `?online` maintenance controls.\n- Mention- and configured-channel-triggered AI chat with per-user cooldowns, bounded channel context, provider error handling, and admin channel controls.
-- GitHub Actions checks for Python compilation and configuration unit tests.
+- GitHub Actions checks for Python compilation, cog imports and unit tests (including giveaway duration validation).
 
 ## Still incomplete — do not enable production
 
 The original Node.js bot contains substantially more functionality than the currently ported Python subset. In particular, these areas still need porting and parity tests:
 
 1. Remaining rank panels, rank history/search/stats/prediction and automated role synchronization.
-2. Moderation commands and systems: warnings, strikes, timeout/mute, ban/kick, moderation cases, purge tools, anti-nuke, content guard, and recovery.
-3. Tickets, welcome flows, self-roles, autoroles, autoresponders, giveaways, spotlight, staff activity, member journey, and server pulse.
-4. Full backup/restore and download flows, including local backup archive handling.
+2. Remaining moderation and security systems: full case/notes/modlog parity, all purge variants, complete anti-nuke event coverage, channel/role/emoji/sticker recovery and content guard.
+3. Tickets, welcome flows, self-roles, autoroles, autoresponders, spotlight, staff activity, member journey, server pulse and complete giveaway option parity.
+4. Full backup/restore compatibility tests against production-shaped PostgreSQL and volume data, including larger backup delivery and rollback validation.
 5. Music integrations and Lavalink behavior.
 6. Full slash-command option parity, permissions, response formatting, command aliases, and event listeners.
 7. Full AI provider fallback, usage budgets, richer context controls, and production monitoring. The current AI cog needs `AI_API_KEY` (or `OPENAI_API_KEY`), optionally `AI_BASE_URL` and `AI_MODEL`; provider billing/quotas are separate from ChatGPT subscriptions. No provider is guaranteed unlimited.
