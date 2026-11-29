@@ -60,6 +60,23 @@ To enable prefix commands, turn on **Message Content Intent** in the Discord Dev
 9. Move the bot's highest role above every rank role it needs to manage.
 10. Run `npm start` (the prestart script registers slash commands).
 
+
+## Elixe Owner Linked Role
+
+Elixe supports a Discord Linked Role that only the configured owner account qualifies for. This is a Discord Linked Role, not a role that the bot can make literally undeletable: Discord requires a server administrator to create the role and add the app's requirement.
+
+1. In Railway, keep the existing `CLIENT_ID`, `DISCORD_TOKEN`, and `DISCORD_CLIENT_SECRET` variables.
+2. Set `DISCORD_REDIRECT_URI` to `https://paradoxplusv1-production.up.railway.app/linked-role/callback` (or use your service's actual public HTTPS domain).
+3. In Developer Portal → OAuth2 → Redirects, add that exact callback URL.
+4. In Developer Portal → General Information, set **Linked Roles Verification URL** to `https://paradoxplusv1-production.up.railway.app/linked-role` using the same public domain.
+5. Restart/deploy Elixe. On gateway startup, it registers the `Elixe Owner` boolean metadata field. Check the logs for `[LinkedRoles] Registered Elixe Owner linked-role metadata.`
+6. In Discord desktop, open Server Settings → Roles → Create Role. Name it `Elixe • Owner`, open its **Links** tab, add the Elixe app requirement **Elixe Owner**, and set it to true.
+7. In Discord's server menu → Linked Roles, open the new role and connect the Discord account belonging to the configured owner.
+
+The callback uses Discord OAuth2 scopes `identify` and `role_connections.write`. Only the account whose ID matches `ELIXE_OWNER_USER_ID` (default: the configured bot owner ID) receives the true metadata value; other accounts receive false. You can override the owner ID with the `ELIXE_OWNER_USER_ID` environment variable. `LINKED_ROLE_STATE_SECRET` is optional; when omitted, Elixe derives the OAuth state signature key from the Discord client secret.
+
+The linked role is still subject to Discord's server-owner and administrator controls. It does not prevent a server owner or higher administrator from deleting the role or changing its requirements.
+
 ## Storage
 
 Configuration, rank history, log channel, and announcement channel are shared through Neon PostgreSQL (`paradoxplus_bot_state`). Each host also keeps a local `data/guild-config.json` cache on its persistent volume.
