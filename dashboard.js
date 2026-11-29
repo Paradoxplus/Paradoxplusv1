@@ -5,6 +5,7 @@ import fs from "node:fs/promises";
 import { createReadStream } from "node:fs";
 import path from "node:path";
 const htmlPath = path.join(process.cwd(), "dashboard", "index.html");
+const publicHtmlPath = path.join(process.cwd(), "dashboard", "public.html");
 const json = (res,status,data) => { res.writeHead(status,{"content-type":"application/json; charset=utf-8","cache-control":"no-store"}); res.end(JSON.stringify(data)); };
 const cookies = h => Object.fromEntries((h||"").split(";").map(x=>x.trim().split(/=(.*)/s).slice(0,2)).filter(x=>x.length===2));
 const equal = (a,b) => { const x=Buffer.from(a),y=Buffer.from(b); return x.length===y.length && crypto.timingSafeEqual(x,y); };
@@ -205,6 +206,7 @@ export function startDashboard({client,getGuildConfig,saveDatabase,getReliabilit
     }
     return json(res,405,{error:"Method not allowed."});
    }
+   if(req.method==="GET"&&url.pathname==="/public"){const page=await fs.readFile(publicHtmlPath);res.writeHead(200,{"content-type":"text/html; charset=utf-8","cache-control":"no-store","x-content-type-options":"nosniff"});return res.end(page);}
    if(req.method==="GET"&&(url.pathname==="/"||url.pathname==="/index.html")){const page=await fs.readFile(htmlPath);res.writeHead(200,{"content-type":"text/html; charset=utf-8","cache-control":"no-store"});return res.end(page);}
    res.writeHead(404,{"content-type":"text/plain"});res.end("Not found");
   } catch(error){console.error("Dashboard error:",error);if(!res.headersSent)json(res,500,{error:"Dashboard request failed. Check hosting logs."});else res.end();}
