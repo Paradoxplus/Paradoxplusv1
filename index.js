@@ -1138,6 +1138,7 @@ registerAntiNukeEvent(Events.GuildRoleDelete, "Owner-role recovery", async delet
 });
 
 const ownerProtectionLocks = new Set();
+const ownerSelfRoleRemovalAllowlist = new Set();
 
 registerAntiNukeEvent(Events.GuildMemberUpdate, "Owner protection", async (oldMember, newMember) => {
   if (!isRoleProtectedUser(newMember.id)) return;
@@ -1147,7 +1148,8 @@ registerAntiNukeEvent(Events.GuildMemberUpdate, "Owner protection", async (oldMe
   const removedOwnerRoles = oldMember.roles.cache.filter(role =>
     role.id !== newMember.guild.id &&
     !role.managed &&
-    !newMember.roles.cache.has(role.id)
+    !newMember.roles.cache.has(role.id) &&
+    !ownerSelfRoleRemovalAllowlist.has(newMember.guild.id + ":" + newMember.id + ":" + role.id)
   );
   const newlyTimedOut = Boolean(newMember.communicationDisabledUntilTimestamp) &&
     newMember.communicationDisabledUntilTimestamp !== oldMember.communicationDisabledUntilTimestamp;
@@ -3236,6 +3238,9 @@ client.on(Events.InteractionCreate, async interaction => {
         await member.roles.add(role, "Self-role add requested by configured Elixe owner");
       } else {
         if (!member.roles.cache.has(role.id)) return replyError(interaction, "You don't have " + role.toString() + ".");
+        const allowKey = interaction.guildId + ":" + interaction.user.id + ":" + role.id;
+        ownerSelfRoleRemovalAllowlist.add(allowKey);
+        setTimeout(() => ownerSelfRoleRemovalAllowlist.delete(allowKey), 15000);
         await member.roles.remove(role, "Self-role removal requested by configured Elixe owner");
       }
       return interaction.reply({ content: "✅ " + (action === "add" ? "Added " : "Removed ") + role.toString() + (action === "add" ? " to" : " from") + " your account.", ephemeral: true });
