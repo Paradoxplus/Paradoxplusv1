@@ -4,6 +4,7 @@ from __future__ import annotations
 import asyncio
 import logging
 import os
+import signal
 import socket
 import time
 import uuid
@@ -31,6 +32,8 @@ async def run_active_instance(store: PostgresStore, settings: Settings, instance
     bot = ParadoxPlusBot(store, settings.data_dir, settings.owner_id)
     bot_ref["bot"] = bot
     stop = asyncio.Event()
+    gateway = None
+    pulse = None
 
     async def heartbeat() -> None:
         while not stop.is_set():
@@ -65,7 +68,12 @@ async def run_active_instance(store: PostgresStore, settings: Settings, instance
             await bot.close()
     finally:
         stop.set()
+        if pulse is not None:
+            pulse.cancel()
         await bot.close()
+        if gateway is not None:
+            gateway.cancel()
+        await asyncio.gather(*(task for task in (gateway, pulse) if task is not None), return_exceptions=True)
         bot_ref.pop("bot", None)
         try:
             await store.release_lease(LEASE_KEY, instance_id, int(lease["epoch"]))
@@ -92,6 +100,13 @@ async def main() -> None:
     await store.connect()
     bot_ref: dict = {}
     started_at = time.monotonic()
+    current_task = asyncio.current_task()
+    loop = asyncio.get_running_loop()
+    for sig in (signal.SIGTERM, signal.SIGINT):
+        try:
+            loop.add_signal_handler(sig, current_task.cancel)
+        except (NotImplementedError, RuntimeError):
+            pass
 
     async def reliability() -> dict:
         bot = bot_ref.get("bot")
