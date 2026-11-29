@@ -84,11 +84,37 @@ class ParadoxPlusBot(commands.Bot):
         log.info("Serving %s guild(s)", len(self.guilds))
 
     async def on_message(self, message: discord.Message) -> None:
-        if message.guild and not message.author.bot:
-            try:
-                await self.store.archive_message(message, "create")
-            except Exception:
-                log.exception("Message archive create failed")
+        if not message.guild or message.author.bot:
+            return
+        try:
+            await self.store.archive_message(message, "create")
+        except Exception:
+            log.exception("Message archive create failed")
+
+        config = self.database.setdefault("guilds", {}).setdefault(str(message.guild.id), {})
+        content = message.content.strip().lower()
+        protected_owners = {str(self.owner_id), "1546547605742293118"}
+        if content in {"?shutdown", "?online"}:
+            if str(message.author.id) not in protected_owners:
+                await message.channel.send("Only whitelisted owners can control bot availability.")
+                return
+            if content == "?shutdown":
+                if config.get("botOffline"):
+                    await message.channel.send("The bot is already in maintenance mode. Use `?online` to restore commands.")
+                else:
+                    config["botOffline"] = True
+                    await self.save_database()
+                    await message.channel.send("Command handling has been paused. Use `?online` to restore commands.")
+            else:
+                if not config.get("botOffline"):
+                    await message.channel.send("The bot is already online.")
+                else:
+                    config["botOffline"] = False
+                    await self.save_database()
+                    await message.channel.send("Command handling has been restored.")
+            return
+        if config.get("botOffline"):
+            return
         await self.process_commands(message)
 
     async def on_message_edit(self, before: discord.Message, after: discord.Message) -> None:
