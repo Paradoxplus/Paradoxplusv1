@@ -61,6 +61,22 @@ export async function listSecurityEvents(guildId,limit=30){
  return rows.map(row=>({id:String(row.id),kind:row.kind,severity:row.severity,title:row.title,summary:row.summary,actorId:row.actor_id,targetId:row.target_id,createdAt:row.created_at}));
 }
 
+
+const entitlementCache=new Map();
+export async function getGuildEntitlement(guildId){
+ if(!pool)throw new Error("Elixe storage is not initialized.");
+ const id=String(guildId||"");
+ if(!/^\\d{17,20}$/.test(id))throw new Error("Invalid Discord server ID.");
+ const cached=entitlementCache.get(id);
+ if(cached&&cached.expiresAt>Date.now())return {...cached.value};
+ const {rows}=await pool.query("SELECT plan_key,period_end FROM elixe_subscriptions WHERE guild_id=$1 AND status='active' AND (period_end IS NULL OR period_end>NOW()) ORDER BY created_at DESC,id DESC LIMIT 1",[id]);
+ const row=rows[0];
+ const value=row?{active:true,plan:row.plan_key==="pro"?"basic":row.plan_key,expiresAt:row.period_end}: {active:false,plan:"free",expiresAt:null};
+ entitlementCache.set(id,{value,expiresAt:Date.now()+3000});
+ return {...value};
+}
+function clearGuildEntitlement(guildId){entitlementCache.delete(String(guildId));}
+
 const CODE_ALPHABET="ABCDEFGHJKLMNPQRSTUVWXYZ23456789";
 const codeHash=code=>crypto.createHash("sha256").update(String(code).trim().toUpperCase()).digest("hex");
 function makeCode(plan){
@@ -123,6 +139,7 @@ export async function redeemSubscriptionCode({code,userId,guildId}){
   await client.query("UPDATE elixe_subscription_codes SET status='redeemed',redeemed_by=$1,redeemed_guild_id=$2,redeemed_at=NOW(),subscription_id=$3 WHERE code_hash=$4",[userId,guildId,subscription.rows[0].id,row.code_hash]);
   await client.query("INSERT INTO elixe_subscription_audit(user_id,guild_id,plan_key,action,actor_id,note) VALUES($1,$2,$3,'redeem',$4,$5)",[userId,guildId,row.plan_key,userId,row.code_hint]);
   await client.query("COMMIT");
+  clearGuildEntitlement(guildId);
   return {plan:subscription.rows[0].plan_key,expiresAt:subscription.rows[0].period_end,days:row.duration_days};
  }catch(error){await client.query("ROLLBACK").catch(()=>{});throw error;}finally{client.release();}
 }

@@ -1,6 +1,6 @@
 import "dotenv/config";
 import {Client,GatewayIntentBits,Partials,Events,PermissionFlagsBits,EmbedBuilder,ChannelType} from "discord.js";
-import {initStore,getConfig,saveConfig,closeStore} from "./storage.js";
+import {initStore,getConfig,saveConfig,closeStore,getGuildEntitlement} from "./storage.js";
 import {onAudit,onJoin,onSelfUpdate} from "./security.js";
 import {getPerformanceSnapshot} from "./performance.js";
 if(!process.env.DISCORD_TOKEN)throw new Error("DISCORD_TOKEN missing");
@@ -33,6 +33,8 @@ client.on(Events.GuildMemberUpdate,(a,b)=>onSelfUpdate(a,b).catch(x=>console.err
 client.on(Events.InteractionCreate,async i=>{
  if(!i.isChatInputCommand()||i.commandName!=="shield")return;
  if(!authorized(i))return i.reply({content:"You need Manage Server; only the server owner or authorized managers can configure Elixe.",ephemeral:true});
+ const entitlement=await getGuildEntitlement(i.guildId);
+ if(!entitlement.active)return i.reply({content:"This server has no active Elixe subscription. Redeem a code with ?redeem CODE to unlock protection and settings.",ephemeral:true});
  await i.deferReply({ephemeral:true});
  try{
   const c=await getConfig(i.guildId),s=i.options.getSubcommand();

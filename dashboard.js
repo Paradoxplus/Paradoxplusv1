@@ -63,14 +63,14 @@ export function startDashboard({client,getGuildConfig,saveDatabase,getReliabilit
   if(!/^\?redeem(?:\s+code)?\s+/i.test(content))return;
   const match=content.match(/^\?redeem(?:\s+code)?\s+"?([A-Za-z0-9-]+)"?\s*$/i);
   if(!match)return message.reply({content:"Usage: `?redeem CODE` or `?redeem code \"CODE\"`",allowedMentions:{parse:[]}});
-  if(message.guild.ownerId!==message.author.id&&!message.member?.permissions?.has(PermissionFlagsBits.ManageGuild))return message.reply({content:"Only the server owner or a member with Manage Server can redeem a subscription for this server.",allowedMentions:{parse:[]}});
+  if(message.guild.ownerId!==message.author.id&&!message.member?.permissions?.has(PermissionFlagsBits.ManageGuild))return message.reply({content:"Only the server owner or someone with Manage Server can redeem a code here.",allowedMentions:{parse:[]}});
   try{
    const result=await redeemSubscriptionCode({code:match[1],userId:message.author.id,guildId:message.guild.id});
    const plan=result.plan.charAt(0).toUpperCase()+result.plan.slice(1);
    const expiry=result.expiresAt?"Expires <t:"+Math.floor(new Date(result.expiresAt).getTime()/1000)+":F>.":"Lifetime access.";
-   return message.reply({content:"**Elixe subscription activated**\nPlan: **"+plan+"**\n"+expiry+"\nThis code can no longer be redeemed.",allowedMentions:{parse:[]}});
+   return message.reply({content:"Code redeemed. **"+plan+"** is now active for this server. "+expiry,allowedMentions:{parse:[]}});
   }catch(error){
-   return message.reply({content:"**Code redemption failed**\n"+String(error.message||"Could not redeem this code.").slice(0,300),allowedMentions:{parse:[]}});
+   return message.reply({content:String(error.message||"Could not redeem that code.").slice(0,300),allowedMentions:{parse:[]}});
   }
  };
  client.on("messageCreate",redeemHandler);

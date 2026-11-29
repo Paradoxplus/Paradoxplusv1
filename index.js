@@ -9,7 +9,7 @@ import crypto from "node:crypto";
 import { spawn } from "node:child_process";
 import { deflateRawSync } from "node:zlib";
 import { startDashboard } from "./dashboard.js";
-import { initStore } from "./elixe/storage.js";
+import { initStore, getGuildEntitlement } from "./elixe/storage.js";
 import { onAudit as onElixeAudit, onJoin as onElixeJoin, onSelfUpdate as onElixeSelfUpdate } from "./elixe/security.js";
 import { joinVoiceChannel, VoiceConnectionStatus, entersState, getVoiceConnection } from "@discordjs/voice";
 const EXILE_AS_BANNER_URL = "https://plain-eeur-prod-public.komododecks.com/202611/20/7GMXqpQZLSNrc1rfctNW/image.gif";
@@ -682,7 +682,14 @@ function registerAntiNukeEvent(event, label, handler) {
       args.find(value => value?.first)?.first()?.guild ||
       null;
     Promise.resolve()
-      .then(() => handler(...args))
+      .then(async () => {
+        // All Elixe anti-nuke event handlers are inactive until this guild has an active plan.
+        if (guild && guild.id === ANTI_NUKE_GUILD_ID) {
+          const entitlement = await getGuildEntitlement(guild.id);
+          if (!entitlement.active) return;
+        }
+        return handler(...args);
+      })
       .catch(async error => {
         console.error("[ANTI-NUKE] " + label + " handler failed:", error);
         if (guild) {
@@ -3732,6 +3739,8 @@ client.on(Events.InteractionCreate, async interaction => {
       if (interaction.guildId !== ANTI_NUKE_GUILD_ID) {
         return replyError(interaction, "Anti-nuke controls are currently configured for the Elixe • As main server only.");
       }
+      const entitlement = await getGuildEntitlement(interaction.guildId);
+      if (!entitlement.active) return replyError(interaction, "This server has no active Elixe subscription. Redeem a code with ?redeem CODE to unlock anti-nuke protection.");
       const action = interaction.options.getSubcommand();
       const config = getGuildConfig(interaction.guildId);
 
@@ -5506,6 +5515,8 @@ client.on(Events.MessageCreate, async message => {
   } else if (command === "addrole" || command === "giverole") command = "role-add";
   else if (command === "removerole" || command === "takerole") command = "role-remove";
   if (!command) return;
+  // ?redeem is handled by the dashboard service and must remain available.
+  if (command === "redeem") return;
   // Do not create a Discord message reference here: the command message may
   // have been deleted by moderation before this response is sent.
   const send = (title, description) => message.channel.send({
@@ -5537,6 +5548,8 @@ client.on(Events.MessageCreate, async message => {
       if (sub !== "setup") return fail("Usage: ?antinuke setup");
       if (!isBotOwner(message.author.id)) return fail("Only the configured Elixe • As bot owner can run anti-nuke setup.");
       if (message.guild.id !== ANTI_NUKE_GUILD_ID) return fail("Anti-nuke setup is currently configured for the Elixe • As main server only.");
+      const entitlement = await getGuildEntitlement(message.guild.id);
+      if (!entitlement.active) return fail("This server has no active Elixe subscription. Redeem a code with ?redeem CODE to unlock anti-nuke protection.");
       const botMember = await message.guild.members.fetchMe().catch(() => null);
       const required = [
         [PermissionFlagsBits.ViewAuditLog, "View Audit Log"],
@@ -6568,33 +6581,17 @@ client.on(Events.MessageCreate, async message => {
       const help = new EmbedBuilder()
         .setColor(0x000000)
         .setDescription(
-          "### Hey, I'm **Elixe • As**\n" +
-          "- **My prefix for this server is** \`" + prefix + "\`\n" +
-          "- **Type** \`" + prefix + "help [context]\` **for more**\n" +
-          "- **Total commands:** \`" + commandCount + "\`\n" +
-          "> **🛡️ \`»\` Security**\n" +
-          "> **👑 \`»\` Permit Commands**\n" +
-          "> **🤖 \`»\` Automod**\n" +
-          "> **🔨 \`»\` Moderation**\n" +
-          "> **🌐 \`»\` General**\n" +
-          "> **✅ \`»\` Verification**\n" +
-          "> **⚙️ \`»\` Utility**\n" +
-          "> **🔗 \`»\` Automations**\n" +
-          "> **💬 \`»\` Autoresponders**\n" +
-          "> **✨ \`»\` Vanity & Tags**\n" +
-          "> **👋 \`»\` Greetings**\n" +
-          "> **🎵 \`»\` Music**\n" +
-          "> **🎉 \`»\` Fun Commands**\n" +
-          "> **🏷️ \`»\` CustomRole**\n" +
-          "> **🔊 \`»\` Voice Commands**\n" +
-          "> **🎫 \`»\` Tickets**\n" +
-          "> **📊 \`»\` Logging**\n" +
-          "> **📡 \`»\` Bot Settings**\n\n" +
-          "**__Pro Tip__**\n" +
-          "Set up greetings and tickets with \`" + prefix + "welcome set\` and \`" + prefix + "ticket set\`. ✨\n\n" +
-          "**🔗 __Links__**\n" +
-          "-# Powered By Elixe • Core"
-        );
+          "## Elixe commands\n" +
+          "Prefix: \`" + prefix + "\`\n" +
+          "Use \`" + prefix + "help [category]\` to find a command.\n" +
+          "Commands: \`" + commandCount + "\`\n\n" +
+          "**Security** · Permit · Automod · Moderation\n" +
+          "**General** · Verification · Utility · Automation\n" +
+          "**Autoresponders** · Vanity · Greetings · Music\n" +
+          "**Fun** · Custom roles · Voice · Tickets · Logging\n" +
+          "**Bot settings**"
+        )
+        .setFooter({ text: "Elixe" });
       const links = new ActionRowBuilder().addComponents(
         new ButtonBuilder()
           .setLabel("Invite me")
