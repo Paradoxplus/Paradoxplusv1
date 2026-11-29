@@ -3233,7 +3233,7 @@ client.on(Events.InteractionCreate, async interaction => {
     if (!botMember.permissions.has(PermissionFlagsBits.ManageRoles)) return replyError(interaction, "Elixe needs the Manage Roles permission.");
     const editorUrl = dashboardStarted && dashboardRoleEditor?.createRoleReorderUrl(interaction.guildId, interaction.user.id);
     if (!editorUrl) return replyError(interaction, "The private role editor is unavailable. Configure DASHBOARD_SESSION_SECRET or DISCORD_CLIENT_SECRET, then retry.");
-    return interaction.reply({ content: "Open your private drag-and-drop role editor (link expires in 10 minutes):\\n" + editorUrl, ephemeral: true });
+    return interaction.reply({ content: "Open your private drag-and-drop role editor (link expires in 10 minutes):\n" + editorUrl, ephemeral: true });
   }
 
   if (interaction.commandName === "self-role") {
