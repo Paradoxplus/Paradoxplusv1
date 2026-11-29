@@ -9,6 +9,8 @@ import crypto from "node:crypto";
 import { spawn } from "node:child_process";
 import { deflateRawSync } from "node:zlib";
 import { startDashboard } from "./dashboard.js";
+import { initStore } from "./elixe/storage.js";
+import { onAudit as onElixeAudit, onJoin as onElixeJoin, onSelfUpdate as onElixeSelfUpdate } from "./elixe/security.js";
 import { joinVoiceChannel, VoiceConnectionStatus, entersState, getVoiceConnection } from "@discordjs/voice";
 const EXILE_AS_BANNER_URL = "https://plain-eeur-prod-public.komododecks.com/202611/20/7GMXqpQZLSNrc1rfctNW/image.gif";
 const RECRUIT_BANNER_URL = "https://plain-eeur-prod-public.komododecks.com/202611/20/5w9GWzIHSQjOCUJC2fHz/image.gif";
@@ -179,10 +181,16 @@ function createZip(entries) {
 }
 
 
+// Elixe security runs on this existing gateway client; no second bot process is created.
+const elixeSecurityReady = initStore();
 const client = new Client({
   intents: [GatewayIntentBits.Guilds, GatewayIntentBits.GuildMembers, GatewayIntentBits.GuildModeration, GatewayIntentBits.GuildMessages, GatewayIntentBits.GuildMessageReactions, GatewayIntentBits.MessageContent, GatewayIntentBits.GuildVoiceStates],
   partials: [Partials.GuildMember, Partials.Message, Partials.Reaction, Partials.User, Partials.Channel]
 });
+
+client.on(Events.GuildAuditLogEntryCreate, entry => { void onElixeAudit(entry).catch(error => console.error("[Elixe audit]", error)); });
+client.on(Events.GuildMemberAdd, member => { void onElixeJoin(member).catch(error => console.error("[Elixe join]", error)); });
+client.on(Events.GuildMemberUpdate, (oldMember, newMember) => { void onElixeSelfUpdate(oldMember, newMember).catch(error => console.error("[Elixe self-protection]", error)); });
 
 // Last-resort visibility for rejected async listeners throughout the bot.
 // Individual handlers should still catch errors and report actionable failures.
@@ -6866,6 +6874,7 @@ async function acquireBotLeaseAndStart() {
 }
 
 await initRecruitmentDatabase();
+await elixeSecurityReady;
 if (!isRecruitmentDatabaseReady()) {
   throw new Error("[Failover] PostgreSQL initialization failed. Bot startup is blocked until Neon is reachable.");
 }
