@@ -9,6 +9,10 @@ import {
 } from "discord.js";
 
 const commands = [
+  new SlashCommandBuilder().setName("animated").setDescription("Fetch and manage the server's animated emoji collection.")
+    .addSubcommandGroup(group => group.setName("emojis").setDescription("Manage the server emoji collection.")
+      .addSubcommand(sc => sc.setName("fetch").setDescription("Fetch and save all server emojis for bot messages."))),
+
   new SlashCommandBuilder().setName("giveaway").setDescription("Create, end, reroll, and view server giveaways.")
     .addSubcommand(sc=>sc.setName("create").setDescription("Start a button-entry giveaway.")
       .addStringOption(o=>o.setName("prize").setDescription("What members can win").setMaxLength(100).setRequired(true))
