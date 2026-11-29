@@ -78,6 +78,7 @@ class ParadoxPlusBot(commands.Bot):
         await self.load_extension("paradoxplus.cogs.ai_chat")
         await self.load_extension("paradoxplus.cogs.general")
         await self.load_extension("paradoxplus.cogs.backup")
+        await self.load_extension("paradoxplus.cogs.giveaways")
         synced = await self.tree.sync()
         log.info("Synced %s application command(s).", len(synced))
         log.info("Python Discord client setup complete; remaining legacy command parity is in progress.")
