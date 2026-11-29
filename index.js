@@ -1,7 +1,7 @@
 import "dotenv/config";
 import {
   Client, BaseGuildTextChannel, BaseInteraction, GatewayIntentBits, Partials, Events, AuditLogEvent, PermissionFlagsBits,
-  EmbedBuilder, AttachmentBuilder, User, ChannelType, ActionRowBuilder, ButtonBuilder, ButtonStyle, StringSelectMenuBuilder, RoleSelectMenuBuilder, ChannelSelectMenuBuilder, ModalBuilder, TextInputBuilder, TextInputStyle
+  EmbedBuilder, AttachmentBuilder, User, Message, ChannelType, ActionRowBuilder, ButtonBuilder, ButtonStyle, StringSelectMenuBuilder, RoleSelectMenuBuilder, ChannelSelectMenuBuilder, ModalBuilder, TextInputBuilder, TextInputStyle
 } from "discord.js";
 import fs from "node:fs/promises";
 import path from "node:path";
@@ -271,6 +271,19 @@ function decorateComponentText(components, guild) {
   });
 }
 
+function embedToPlainText(embed) {
+  const data = typeof embed?.toJSON === "function" ? embed.toJSON() : (embed || {});
+  const parts = [];
+  if (data.title) parts.push("**" + String(data.title) + "**");
+  if (data.description) parts.push(String(data.description));
+  for (const field of data.fields || []) {
+    if (field.name) parts.push("**" + String(field.name) + "**");
+    if (field.value) parts.push(String(field.value));
+  }
+  if (data.footer?.text) parts.push(String(data.footer.text));
+  return parts.join("\n");
+}
+
 function decorateBotPayload(payload, guild) {
   if (typeof payload === "string") return decorateText(payload, guild);
   if (!payload || typeof payload !== "object" || Array.isArray(payload)) return payload;
@@ -279,8 +292,12 @@ function decorateBotPayload(payload, guild) {
     .replace(/Premium ticket portal published/gi, "Ticket panel posted")
     .replace(/redeem a code with \x60?\?redeem CODE\x60? to unlock anti-nuke protection/gi, "redeem a code with ?redeem CODE to enable anti-nuke")
     .replace(/This server doesn't have an active Elixe plan\./gi, "This server doesn't have an active Elixe plan.");
+  if (Array.isArray(result.embeds) && result.embeds.length) {
+    const embedText = result.embeds.map(embedToPlainText).filter(Boolean).join("\n\n");
+    result.content = [result.content, embedText].filter(Boolean).join("\n\n");
+    delete result.embeds;
+  }
   if (typeof result.content === "string") result.content = decorateText(result.content, guild, 2000);
-  if (Array.isArray(result.embeds)) result.embeds = result.embeds.map(normalizeEmbedData);
   if (Array.isArray(result.components)) result.components = decorateComponentText(result.components, guild);
   if (result.poll?.question?.text) {
     result.poll = { ...result.poll, question: { ...result.poll.question, text: decorateText(result.poll.question.text, guild, 300) } };
@@ -298,6 +315,12 @@ const originalGuildTextSend = BaseGuildTextChannel.prototype.send;
 BaseGuildTextChannel.prototype.send = function (payload) {
   return originalGuildTextSend.call(this, decorateBotPayload(payload, this.guild));
 };
+const originalMessageReply = Message.prototype.reply;
+if (typeof originalMessageReply === "function") {
+  Message.prototype.reply = function (payload, ...args) {
+    return originalMessageReply.call(this, decorateBotPayload(payload, this.guild), ...args);
+  };
+}
 for (const method of ["reply", "editReply", "followUp", "update"]) {
   const original = BaseInteraction.prototype[method];
   if (typeof original === "function") {
@@ -5663,9 +5686,10 @@ client.on(Events.MessageCreate, async message => {
   if (!message.guild || message.author.bot) return;
   const config = getGuildConfig(message.guild.id);
   const prefix = typeof config.prefix === "string" && config.prefix.length >= 1 && config.prefix.length <= 5 ? config.prefix : DEFAULT_PREFIX;
+  const helpAlias = /^\?help(?:\s|$)/i.test(message.content.trim());
   const availabilityCommand = /^\?(shutdown|online|antinuke\s+setup)$/i.test(message.content.trim());
-  if (!message.content.startsWith(prefix) && !availabilityCommand) return;
-  const commandPrefix = availabilityCommand ? "?" : prefix;
+  if (!message.content.startsWith(prefix) && !availabilityCommand && !helpAlias) return;
+  const commandPrefix = (availabilityCommand || helpAlias) ? "?" : prefix;
   const args = message.content.slice(commandPrefix.length).trim().split(/\s+/);
   let command = (args.shift() || "").toLowerCase();
   if (command === "si") command = "serverinfo";
@@ -5689,7 +5713,7 @@ client.on(Events.MessageCreate, async message => {
   // Do not create a Discord message reference here: the command message may
   // have been deleted by moderation before this response is sent.
   const send = (title, description) => message.channel.send({
-    embeds: [prefixEmbed(title, description)],
+    content: "**" + String(title || "Elixe") + "**\n" + String(description || ""),
     allowedMentions: { repliedUser: false, parse: [] }
   }).catch(error => {
     console.error("[PrefixCommand] Could not send command response:", error);
@@ -6745,24 +6769,19 @@ client.on(Events.MessageCreate, async message => {
     }
     if (command === "rankhelp" || command === "help") {
       const slashCommands = await message.guild.commands.fetch().catch(() => null);
-      // 110 recognized prefix command names/aliases, plus registered slash commands.
       const commandCount = 110 + (slashCommands?.size ?? 0);
-      const help = new EmbedBuilder()
-        .setColor(0x5865F2)
-        .setTitle("Commands")
-        .setDescription(
-          "Prefix: \`" + prefix + "\`\n" +
-          "Run \`" + prefix + "help [category]\` for command details.\n" +
-          commandCount + " commands available.\n\n" +
-          "**Security & moderation** · Anti-nuke · Automod · Moderation\n" +
-          "**Server** · Verification · Roles · Utility · Automation\n" +
-          "**Community** · Greetings · Tickets · Giveaways · Music\n" +
-          "**Tools** · Logging · Backups · Voice · Custom commands"
-        );
+      const helpText =
+        "**ELIXE  /  COMMANDS**\n" +
+        "Prefix: \`" + prefix + "\`  ·  " + commandCount + " commands\n" +
+        "Use \`" + prefix + "help\` anytime to open this page.\n\n" +
+        "✦ **SECURITY**\nAnti-nuke · Automod · Moderation · Verification\n\n" +
+        "✦ **SERVER**\nRoles · Rank system · Logging · Backups · Utility\n\n" +
+        "✦ **COMMUNITY**\nWelcome · Tickets · Giveaways · Music · Recruitment\n\n" +
+        "✦ **TOOLS**\nVoice · Custom commands · Automation · Member tools";
       const links = new ActionRowBuilder().addComponents(
         new ButtonBuilder()
-          .setLabel("Invite me")
-          .setEmoji("🔗")
+          .setLabel("Invite Elixe")
+          .setEmoji("↗️")
           .setStyle(ButtonStyle.Link)
           .setURL("https://discord.com/oauth2/authorize?client_id=" + client.user.id + "&scope=bot+applications.commands&permissions=8"),
         new ButtonBuilder()
@@ -6771,7 +6790,7 @@ client.on(Events.MessageCreate, async message => {
           .setStyle(ButtonStyle.Link)
           .setURL("https://discord.com/channels/1568943817762017400/1572968553924141166")
       );
-      return message.reply({ embeds: [help], components: [links], allowedMentions: { repliedUser: false, parse: [] } });
+      return message.reply({ content: helpText, components: [links], allowedMentions: { repliedUser: false, parse: [] } });
     }
     if (command === "strikes") {
       const id = mentionedId(args[0]) || message.author.id;
