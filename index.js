@@ -1,7 +1,7 @@
 import "dotenv/config";
 import {
   Client, BaseGuildTextChannel, BaseInteraction, GatewayIntentBits, Partials, Events, AuditLogEvent, PermissionFlagsBits,
-  EmbedBuilder, AttachmentBuilder, ChannelType, ActionRowBuilder, ButtonBuilder, ButtonStyle, StringSelectMenuBuilder, RoleSelectMenuBuilder, ChannelSelectMenuBuilder, ModalBuilder, TextInputBuilder, TextInputStyle
+  EmbedBuilder, AttachmentBuilder, User, ChannelType, ActionRowBuilder, ButtonBuilder, ButtonStyle, StringSelectMenuBuilder, RoleSelectMenuBuilder, ChannelSelectMenuBuilder, ModalBuilder, TextInputBuilder, TextInputStyle
 } from "discord.js";
 import fs from "node:fs/promises";
 import path from "node:path";
@@ -197,11 +197,14 @@ function getAnimatedGuildEmoji(guild) {
 }
 
 function cleanEmbedTitle(value) {
-  const title = String(value || "").trim();
+  let title = String(value || "").trim();
+  title = title.replace(/elixe\s*[•|/·-]\s*as?\s*[|/·-]+\s*/ig, "");
   if (!title || title !== title.toUpperCase()) return title;
-  return title.toLowerCase().replace(/\b[a-z][a-z0-9]*/g, word =>
-    word.length <= 3 && word === word.toUpperCase() ? word : word[0].toUpperCase() + word.slice(1)
-  );
+  return title.split(/(\s+)/).map(word => {
+    if (!word.trim()) return word;
+    if (/^[A-Z0-9]{2,4}$/.test(word)) return word;
+    return word[0].toUpperCase() + word.slice(1).toLowerCase();
+  }).join("");
 }
 
 function normalizeEmbedData(embed) {
@@ -245,6 +248,13 @@ function decorateBotPayload(payload, guild) {
     });
   }
   return result;
+}
+
+const originalUserSend = User.prototype.send;
+if (typeof originalUserSend === "function") {
+  User.prototype.send = function (payload, ...args) {
+    return originalUserSend.call(this, decorateBotPayload(payload, null), ...args);
+  };
 }
 
 const originalGuildTextSend = BaseGuildTextChannel.prototype.send;
