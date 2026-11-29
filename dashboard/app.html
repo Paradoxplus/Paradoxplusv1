@@ -19,6 +19,15 @@
 @media(max-width:980px){.main{padding:27px 25px 48px}.grid{grid-template-columns:repeat(3,minmax(0,1fr))}.server-grid{grid-template-columns:1fr}}
 @media(max-width:700px){.sidebar{display:none}.main{margin:0;padding:18px 15px 42px}.mobile-head{display:flex;align-items:center;justify-content:space-between;padding-bottom:17px;border-bottom:1px solid var(--line);margin-bottom:24px}.mobile-brand{font-size:13px;font-weight:800;letter-spacing:.13em}.mobile-brand span{color:var(--accent)}.topline{margin-bottom:23px}.topline .eyebrow{font-size:9px}.user-pill{font-size:0;padding:5px;border-radius:50%}.user-pill .avatar{width:28px;height:28px}.hero-row{align-items:flex-start;flex-direction:column}.hero-row .page-title{font-size:25px}.grid{grid-template-columns:repeat(2,minmax(0,1fr));gap:9px}.metric{padding:13px}.metric-value{font-size:21px}.metric-note{font-size:10px}.billing{grid-template-columns:1fr}.section-head{margin-top:25px}.server-card{padding:14px}}
 @media(prefers-reduced-motion:reduce){*{scroll-behavior:auto!important;transition:none!important}}
+
+.workspace-grid{display:grid;grid-template-columns:minmax(0,1.55fr) minmax(270px,.85fr);gap:14px;margin-top:16px}
+.feature-panel{padding:19px}.feature-head{display:flex;align-items:center;justify-content:space-between;gap:12px;margin-bottom:17px}
+.feature-head h3{font-size:13px;margin:0;font-weight:680}.feature-head p{margin:3px 0 0;color:var(--muted);font-size:11px}
+.health-row{display:flex;align-items:center;gap:12px;padding:13px 0;border-top:1px solid #25252c}.health-icon{width:34px;height:34px;border-radius:10px;background:#211d2a;color:#c4b5fd;display:grid;place-items:center;font-size:15px;flex:0 0 34px}.health-copy{min-width:0;flex:1}.health-copy strong{display:block;font-size:12px;font-weight:650}.health-copy small{display:block;color:var(--muted);font-size:10px;margin-top:2px}.health-value{font-size:10px;color:#aaa6b4;white-space:nowrap}
+.setup-list{display:grid;gap:12px}.setup-step{display:flex;align-items:flex-start;gap:10px}.step-no{width:23px;height:23px;border:1px solid #45404f;border-radius:50%;display:grid;place-items:center;color:#c4b5fd;font-size:10px;flex:0 0 23px}.setup-step.done .step-no{background:#173126;border-color:#28563e;color:#8bd7ad}.setup-step strong{display:block;font-size:11px;font-weight:650}.setup-step small{display:block;color:var(--muted);font-size:10px;margin-top:2px}
+.module-grid{display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:11px}.module-card{padding:15px;min-height:126px}.module-symbol{width:30px;height:30px;border-radius:9px;background:#211d2a;color:#c4b5fd;display:grid;place-items:center;margin-bottom:12px;font-size:14px}.module-card strong{display:block;font-size:11px}.module-card small{display:block;color:var(--muted);font-size:10px;margin-top:5px;line-height:1.45}.activity-empty{display:flex;align-items:center;gap:12px;padding:19px;border:1px dashed #34323d;border-radius:12px;color:var(--muted);font-size:11px}.activity-mark{width:31px;height:31px;border-radius:9px;background:#1b1a20;display:grid;place-items:center;color:#a9a3b5;flex:0 0 31px}
+@media(max-width:980px){.workspace-grid{grid-template-columns:1fr}.module-grid{grid-template-columns:repeat(2,minmax(0,1fr))}}
+@media(max-width:700px){.feature-panel{padding:15px}.module-grid{gap:9px}.module-card{padding:13px;min-height:118px}}
 </style>
 </head>
 <body>
@@ -39,6 +48,7 @@
   <nav class="nav">
    <a class="active" href="#overview"><span class="nav-icon">⌂</span>Overview</a>
    <a href="#servers"><span class="nav-icon">▦</span>Servers</a>
+   <a href="#security-overview"><span class="nav-icon">◈</span>Protection</a>
    <a href="#billing"><span class="nav-icon">◇</span>Billing</a>
   </nav>
   <div class="side-bottom">
@@ -57,6 +67,34 @@
     <article class="metric"><div class="metric-label">Elixe connected</div><div class="metric-value" id="connected-count">—</div><div class="metric-note">Based on the server list</div></article>
     <article class="metric"><div class="metric-label">Billing</div><div class="metric-value" style="font-size:19px">Not active</div><div class="metric-note">Checkout is not enabled</div></article>
    </div>
+  </section>
+  <section id="security-overview">
+   <div class="workspace-grid">
+    <article class="panel feature-panel">
+     <div class="feature-head"><div><h3>Protection overview</h3><p>Live connection state from your Discord workspace.</p></div><span class="tag" id="protection-state">Checking</span></div>
+     <div class="health-row"><div class="health-icon">◈</div><div class="health-copy"><strong>Elixe bot connection</strong><small id="connection-detail">Checking connected servers…</small></div><span class="health-value" id="connection-value">—</span></div>
+     <div class="health-row"><div class="health-icon">⌁</div><div class="health-copy"><strong>Server configuration</strong><small>Per-server protection controls</small></div><span class="health-value">Coming next</span></div>
+     <div class="health-row"><div class="health-icon">≋</div><div class="health-copy"><strong>Security event monitoring</strong><small>Event history will appear here when the feed is connected</small></div><span class="health-value">Not connected</span></div>
+    </article>
+    <article class="panel feature-panel">
+     <div class="feature-head"><div><h3>Getting started</h3><p>Complete these steps to set up your workspace.</p></div></div>
+     <div class="setup-list">
+      <div class="setup-step done"><span class="step-no">✓</span><div><strong>Sign in with Discord</strong><small>Your account is authenticated.</small></div></div>
+      <div class="setup-step" id="setup-server"><span class="step-no">2</span><div><strong>Choose a server</strong><small>Select a server you manage below.</small></div></div>
+      <div class="setup-step" id="setup-bot"><span class="step-no">3</span><div><strong>Add Elixe to your server</strong><small>Invite the bot to enable its connection.</small></div></div>
+      <div class="setup-step" id="setup-config"><span class="step-no">4</span><div><strong>Configure protection</strong><small>Server controls are still being built.</small></div></div>
+     </div>
+    </article>
+   </div>
+   <div class="section-head"><div><h2>Protection modules</h2><p>Core areas planned for per-server control.</p></div><span class="tag warn">Controls in development</span></div>
+   <div class="module-grid">
+    <article class="panel module-card"><div class="module-symbol">⌘</div><strong>Anti-nuke</strong><small>Guard against destructive server actions.</small></article>
+    <article class="panel module-card"><div class="module-symbol">⇄</div><strong>Role & channel watch</strong><small>Monitor sensitive permission and structure changes.</small></article>
+    <article class="panel module-card"><div class="module-symbol">◉</div><strong>Join protection</strong><small>Review unusual member-join activity.</small></article>
+    <article class="panel module-card"><div class="module-symbol">⌁</div><strong>Audit monitoring</strong><small>Surface important server events in one feed.</small></article>
+   </div>
+   <div class="section-head"><div><h2>Recent activity</h2><p>Security events for your selected workspace.</p></div><span class="tag">No feed connected</span></div>
+   <div class="activity-empty"><span class="activity-mark">≋</span><span>Activity will show here once the customer security-events API is connected. No sample or placeholder events are shown.</span></div>
   </section>
   <section id="servers">
    <div class="section-head"><div><h2>Your servers</h2><p>Select a server to continue.</p></div><span class="tag" id="server-total">Loading</span></div>
@@ -89,16 +127,21 @@ function renderServer(server){
  const info=document.createElement("div");info.style.minWidth="0";const name=document.createElement("div");name.className="server-name";setTextOn(name,server.name||"Unnamed server");const permission=document.createElement("div");permission.className="server-permission";setTextOn(permission,server.owner?"Server owner":"Manage Server access");info.append(name,permission);top.append(info);
  const tag=document.createElement("span");tag.className="tag server-meta "+(server.botAdded?"good":"warn");const dot=document.createElement("span");dot.className="dot";tag.append(dot,document.createTextNode(server.botAdded?"Connected":"Not added"));top.append(tag);card.append(top);
  const bottom=document.createElement("div");bottom.className="server-bottom";const note=document.createElement("small");setTextOn(note,server.botAdded?"Elixe is in this server":"Elixe has not been added");const button=document.createElement("button");button.className="btn "+(server.botAdded?"":"primary");setTextOn(button,server.botAdded?"Select server":"Add Elixe");
- button.addEventListener("click",async()=>{button.disabled=true;setTextOn(button,"Please wait…");try{const result=await api("/api/customer/select-server",{method:"POST",body:JSON.stringify({guildId:server.id})});showMessage(result.botAdded?"Server selected. Server configuration controls are coming next.":"Server verified. Add Elixe to continue.");if(result.inviteUrl){const link=document.createElement("a");link.href=result.inviteUrl;link.target="_blank";link.rel="noopener noreferrer";link.className="btn primary";setTextOn(link,"Open Discord invite");bottom.replaceChildren(note,link)}}catch(e){showMessage(e.message,true)}finally{button.disabled=false;if(button.isConnected)setTextOn(button,server.botAdded?"Select server":"Add Elixe")}});
+ button.addEventListener("click",async()=>{selectedServerId=server.id;button.disabled=true;setTextOn(button,"Please wait…");try{const result=await api("/api/customer/select-server",{method:"POST",body:JSON.stringify({guildId:server.id})});showMessage(result.botAdded?"Server selected. Server configuration controls are coming next.":"Server verified. Add Elixe to continue.");if(result.botAdded){$("setup-server").classList.add("done");$("setup-server").querySelector(".step-no").textContent="✓";}if(result.inviteUrl){const link=document.createElement("a");link.href=result.inviteUrl;link.target="_blank";link.rel="noopener noreferrer";link.className="btn primary";setTextOn(link,"Open Discord invite");bottom.replaceChildren(note,link)}}catch(e){showMessage(e.message,true)}finally{button.disabled=false;if(button.isConnected)setTextOn(button,server.botAdded?"Select server":"Add Elixe")}});
  bottom.append(note,button);card.append(bottom);return card;
 }
 function setTextOn(el,value){el.textContent=value}
+let selectedServerId=null;
 async function load(){
  try{
   const me=await api("/api/customer/me");$("login").classList.add("hidden");$("app").classList.remove("hidden");
   const username=me.user?.username||"Discord account";setText("top-name",username);setText("side-name",username);setText("top-avatar",username.slice(0,1).toUpperCase());setText("side-avatar",username.slice(0,1).toUpperCase());
   const data=await api("/api/customer/servers");const servers=Array.isArray(data.servers)?data.servers:[];const connected=servers.filter(s=>s.botAdded).length;
   setText("server-count",servers.length);setText("connected-count",connected);setText("server-total",servers.length+" server"+(servers.length===1?"":"s"));
+  setText("connection-value",connected+"/"+servers.length);setText("connection-detail",connected+" of "+servers.length+" manageable servers have Elixe installed.");
+  setText("protection-state",connected?"Bot connected":"Not connected");$("protection-state").className="tag "+(connected?"good":"warn");
+  if(servers.length){$("setup-server").classList.add("done");$("setup-server").querySelector(".step-no").textContent="✓"}
+  if(connected){$("setup-bot").classList.add("done");$("setup-bot").querySelector(".step-no").textContent="✓"}
   const list=$("servers-list");list.replaceChildren();
   if(!servers.length){const empty=document.createElement("div");empty.className="empty";const title=document.createElement("strong");setTextOn(title,"No manageable servers found");const desc=document.createElement("div");setTextOn(desc,"This Discord account does not currently own or have Manage Server permission in any listed server.");empty.append(title,desc);list.append(empty);return}
   servers.forEach(server=>list.append(renderServer(server)));
