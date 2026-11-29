@@ -117,7 +117,7 @@ export function createCustomerPortal({client}={}){
      if(req.method==="GET"){
       const config=await getConfig(input.guildId);
       const me=guild.members.me||await guild.members.fetchMe().catch(()=>null);
-      const channels=[...guild.channels.cache.values()].filter(ch=>ch.isTextBased()&&!ch.isThread()&&ch.guildId===guild.id&&me&&ch.permissionsFor(me)?.has(["SendMessages","EmbedLinks"])).map(ch=>({id:ch.id,name:ch.name})).sort((a,b)=>a.name.localeCompare(b.name));
+      const channels=[...guild.channels.cache.values()].filter(ch=>ch.isTextBased()&&!ch.isThread()&&ch.guildId===guild.id&&me&&ch.permissionsFor(me)?.has("SendMessages")&&ch.permissionsFor(me)?.has("EmbedLinks")).map(ch=>({id:ch.id,name:ch.name})).sort((a,b)=>a.name.localeCompare(b.name));
       json(res,200,{guild:{id:guild.id,name:guild.name},config,channels});return true;
      }
      const next=await validateCustomerConfig(input.config,await getConfig(input.guildId),guild);
