@@ -6347,7 +6347,7 @@ client.on(Events.MessageCreate, async message => {
           .setLabel("Support")
           .setEmoji("🎫")
           .setStyle(ButtonStyle.Link)
-          .setURL("https://discord.com/channels/1568943817762017400/1572968553924141166")
+          .setURL("https://discord.com/channels/1572968551973654528/1572968553924141166")
       );
       return message.reply({ embeds: [help], components: [links], allowedMentions: { repliedUser: false, parse: [] } });
     }
