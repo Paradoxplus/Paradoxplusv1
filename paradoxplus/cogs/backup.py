@@ -89,6 +89,8 @@ class Backup(commands.Cog):
                 names = archive.namelist()
                 if len(names) > 2000:
                     return await ctx.followup.send("Backup contains too many files; restore was stopped.")
+                if sum(item.file_size for item in archive.infolist()) > 100 * 1024 * 1024:
+                    return await ctx.followup.send("Backup expands beyond the 100 MB safe restore limit.")
                 for name in names:
                     item = PurePosixPath(name)
                     if item.is_absolute() or ".." in item.parts or name.startswith("\\"):
