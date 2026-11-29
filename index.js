@@ -5707,26 +5707,34 @@ client.on(Events.MessageCreate, async message => {
       const slashCommands = await message.guild.commands.fetch().catch(() => null);
       const commandCount = 110 + (slashCommands?.size ?? 0);
       const helpText =
-        "**ELIXE  /  COMMANDS**\n" +
-        "Prefix: \`" + prefix + "\`  ·  " + commandCount + " commands\n" +
-        "Use \`" + prefix + "help\` anytime to open this page.\n\n" +
-        "✦ **SECURITY**\nAnti-nuke · Automod · Moderation · Verification\n\n" +
-        "✦ **SERVER**\nRoles · Rank system · Logging · Backups · Utility\n\n" +
-        "✦ **COMMUNITY**\nWelcome · Tickets · Giveaways · Music · Recruitment\n\n" +
-        "✦ **TOOLS**\nVoice · Custom commands · Automation · Member tools";
-      const links = new ActionRowBuilder().addComponents(
-        new ButtonBuilder()
-          .setLabel("Invite Elixe")
-          .setEmoji("↗️")
-          .setStyle(ButtonStyle.Link)
-          .setURL("https://discord.com/oauth2/authorize?client_id=" + client.user.id + "&scope=bot+applications.commands&permissions=8"),
-        new ButtonBuilder()
-          .setLabel("Support")
-          .setEmoji("🎫")
-          .setStyle(ButtonStyle.Link)
-          .setURL("https://discord.com/channels/1568943817762017400/1572968553924141166")
-      );
-      return message.reply({ content: helpText, components: [links], allowedMentions: { repliedUser: false, parse: [] } });
+        "### Hey, I am **ELIXE**\n" +
+        "- **My prefix for this server is** `" + prefix + "`\n" +
+        "- **Type** `" + prefix + "help [context]` **for more**\n" +
+        "- **Total commands:** `" + commandCount + "`\n\n" +
+        "> 🛡️  **» Security**\n" +
+        "> 🔐  **» Permit Commands**\n" +
+        "> ⚙️  **» Automod**\n" +
+        "> 🔨  **» Moderation**\n" +
+        "> 💬  **» General**\n" +
+        "> ✅  **» Verification**\n" +
+        "> 🧰  **» Utility & Configuration**\n" +
+        "> 🔗  **» Automations & Autoresponders**\n" +
+        "> ✨  **» Vanity & Tags**\n" +
+        "> 👋  **» Greetings**\n" +
+        "> 🎵  **» Music**\n" +
+        "> 🎉  **» Fun Commands**\n" +
+        "> 🎭  **» Custom Roles**\n" +
+        "> 🔊  **» Voice Commands**\n" +
+        "> 🎫  **» Tickets**\n" +
+        "> 📋  **» Logging**\n" +
+        "> 🤖  **» Bot Settings**\n\n" +
+        "**__Pro Tip__**\n" +
+        "Use `" + prefix + "help [context]` to explore a command category.\n\n" +
+        "**🔗 __Links__**\n" +
+        "[Invite Elixe](https://discord.com/oauth2/authorize?client_id=" + client.user.id + "&scope=bot+applications.commands&permissions=8)  •  " +
+        "[Support](https://discord.com/channels/1568943817762017400/1572968553924141166)\n" +
+        "-# Powered By ELIXE";
+      return message.reply({ content: helpText, allowedMentions: { repliedUser: false, parse: [] } });
     }
   try {
     const entitlement = await getGuildEntitlement(message.guild.id);
