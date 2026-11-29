@@ -43,7 +43,7 @@ const commands = [
     .addSubcommand(sc=>sc.setName("transcript").setDescription("Export the ticket conversation as a text file.")),
   new SlashCommandBuilder().setName("ticket-panel").setDescription("Publish the Exile AS 1.9+ ticket portal in a selected channel.")
     .addChannelOption(o=>o.setName("channel").setDescription("Text channel where the ticket panel should be posted").addChannelTypes(ChannelType.GuildText).setRequired(true)),
-  new SlashCommandBuilder().setName("roles-reorder").setDescription("Open an interactive editor to move server roles up or down."),
+  new SlashCommandBuilder().setName("roles-reorder").setDescription("Open a drag-and-drop editor to reorder server roles."),
   new SlashCommandBuilder().setName("selfroles").setDescription("Publish the Elixe • As reaction-based self-role panel.")
     .addChannelOption(o => o.setName("channel").setDescription("Text channel where members can choose self-roles").addChannelTypes(ChannelType.GuildText).setRequired(true)),
   new SlashCommandBuilder().setName("tag").setDescription("Apply the PX ϟ nickname prefix to members with a selected role.")
