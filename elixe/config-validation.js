@@ -1,4 +1,3 @@
-import {PermissionFlagsBits} from "discord.js";
 const snowflake=value=>/^[0-9]{17,20}$/.test(String(value??""));
 const ranges={actions:[2,10],seconds:[5,60],joins:[3,30],joinSeconds:[5,60]};
 export async function validateCustomerConfig(input,existing,guild){
@@ -20,7 +19,7 @@ export async function validateCustomerConfig(input,existing,guild){
    const channel=guild.channels.cache.get(id)||await guild.channels.fetch(id).catch(()=>null);
    const me=guild.members.me||await guild.members.fetchMe().catch(()=>null);
    if(!channel||channel.guildId!==guild.id||!channel.isTextBased()||channel.isThread())throw Error("Choose a text channel in this server.");
-   if(!me||!channel.permissionsFor(me)?.has([PermissionFlagsBits.SendMessages,PermissionFlagsBits.EmbedLinks]))throw Error("Elixe needs Send Messages and Embed Links in the alert channel.");
+   if(!me||!channel.permissionsFor(me)?.has(["SendMessages","EmbedLinks"]))throw Error("Elixe needs Send Messages and Embed Links in the alert channel.");
   }
   next.logChannelId=id;
  }
