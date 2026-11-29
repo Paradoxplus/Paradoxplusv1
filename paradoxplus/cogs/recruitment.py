@@ -123,7 +123,13 @@ class Recruitment(commands.Cog):
     @commands.hybrid_command(name="recruitleaderboard", description="Show the recruitment leaderboard.")
     @commands.guild_only()
     async def recruitleaderboard(self, ctx: commands.Context, period: str = "all") -> None:
-        await self.recruits(ctx, period)
+        period = period.lower()
+        if period not in {"daily", "weekly", "monthly", "all"}:
+            return await ctx.reply("Use daily, weekly, monthly, or all.", mention_author=False)
+        rows = await self.bot.store.recruit_leaderboard(str(ctx.guild.id), period)
+        lines = [f"**{i}.** <@{row['recruiter_id']}> — **{row['total']}**"
+                 for i, row in enumerate(rows, 1)]
+        await ctx.reply("\\n".join(lines) or "No recruits have been recorded for this period yet.", mention_author=False)
 
     @commands.hybrid_command(name="recruitstats", description="Show a recruiter's statistics.")
     @commands.guild_only()
