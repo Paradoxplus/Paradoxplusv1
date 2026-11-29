@@ -189,7 +189,9 @@ const client = new Client({
 // Prefix guild-facing bot output with an animated emoji already available in that server.
 function getAnimatedGuildEmoji(guild) {
   if (!guild?.emojis?.cache) return null;
-  const emoji = guild.emojis.cache.find(item => item.name === "RedCrown" && item.animated && item.available)
+  const saved = database?.guilds?.[guild.id]?.animatedEmojis;
+  const savedIds = Array.isArray(saved) ? saved.filter(item => item?.animated && item?.id).map(item => item.id) : [];
+  const emoji = savedIds.map(id => guild.emojis.cache.get(id)).find(item => item?.available)
     || guild.emojis.cache.find(item => item.animated && item.available);
   return emoji?.toString() || null;
 }
@@ -3041,6 +3043,25 @@ client.on(Events.MessageReactionRemove, (reaction, user) => {
 
 
 client.on(Events.InteractionCreate, async interaction => {
+  if (interaction.isChatInputCommand() && interaction.commandName === "animated" && interaction.options.getSubcommandGroup(false) === "emojis" && interaction.options.getSubcommand(false) === "fetch") {
+    const allowed = isBotOwner(interaction.user.id)
+      || interaction.memberPermissions?.has(PermissionFlagsBits.Administrator)
+      || interaction.memberPermissions?.has(PermissionFlagsBits.ManageGuild);
+    if (!allowed) return interaction.reply({ content: "You need Manage Server to fetch emojis.", ephemeral: true });
+    await interaction.deferReply({ ephemeral: true });
+    try {
+      const emojis = await interaction.guild.emojis.fetch();
+      const animated = [...emojis.values()].filter(emoji => emoji.animated && emoji.available);
+      const config = getGuildConfig(interaction.guildId);
+      config.animatedEmojis = animated.map(emoji => ({ id: emoji.id, name: emoji.name, animated: true, markup: emoji.toString() }));
+      await saveDatabase();
+      const staticCount = [...emojis.values()].filter(emoji => !emoji.animated).length;
+      return interaction.editReply({ content: "Emoji collection refreshed.\n\n**Animated:** " + animated.length + "\n**Static:** " + staticCount + "\n**Saved:** " + config.animatedEmojis.length + "\n\nBot messages will now use the fetched animated emojis.", allowedMentions: { parse: [] } });
+    } catch (error) {
+      console.error("[Emoji fetch] Failed:", error);
+      return interaction.editReply("Couldn't fetch the server emojis. Check the bot's permissions and try again.");
+    }
+  }
   if (interaction.inGuild()) {
     try {
       const entitlement = await getGuildEntitlement(interaction.guildId);
