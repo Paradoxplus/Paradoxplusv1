@@ -9,7 +9,7 @@ import crypto from "node:crypto";
 import { spawn } from "node:child_process";
 import { deflateRawSync } from "node:zlib";
 import { startDashboard } from "./dashboard.js";
-import { initStore } from "./elixe/storage.js";
+import { initStore, getGuildEntitlement } from "./elixe/storage.js";
 import { onAudit as onElixeAudit, onJoin as onElixeJoin, onSelfUpdate as onElixeSelfUpdate } from "./elixe/security.js";
 import { joinVoiceChannel, VoiceConnectionStatus, entersState, getVoiceConnection } from "@discordjs/voice";
 const EXILE_AS_BANNER_URL = "https://plain-eeur-prod-public.komododecks.com/202611/20/7GMXqpQZLSNrc1rfctNW/image.gif";
@@ -682,7 +682,14 @@ function registerAntiNukeEvent(event, label, handler) {
       args.find(value => value?.first)?.first()?.guild ||
       null;
     Promise.resolve()
-      .then(() => handler(...args))
+      .then(async () => {
+        // All Elixe anti-nuke event handlers are inactive until this guild has an active plan.
+        if (guild && guild.id === ANTI_NUKE_GUILD_ID) {
+          const entitlement = await getGuildEntitlement(guild.id);
+          if (!entitlement.active) return;
+        }
+        return handler(...args);
+      })
       .catch(async error => {
         console.error("[ANTI-NUKE] " + label + " handler failed:", error);
         if (guild) {
@@ -3732,6 +3739,8 @@ client.on(Events.InteractionCreate, async interaction => {
       if (interaction.guildId !== ANTI_NUKE_GUILD_ID) {
         return replyError(interaction, "Anti-nuke controls are currently configured for the Elixe • As main server only.");
       }
+      const entitlement = await getGuildEntitlement(interaction.guildId);
+      if (!entitlement.active) return replyError(interaction, "This server has no active Elixe subscription. Redeem a code with ?redeem CODE to unlock anti-nuke protection.");
       const action = interaction.options.getSubcommand();
       const config = getGuildConfig(interaction.guildId);
 
@@ -5537,6 +5546,8 @@ client.on(Events.MessageCreate, async message => {
       if (sub !== "setup") return fail("Usage: ?antinuke setup");
       if (!isBotOwner(message.author.id)) return fail("Only the configured Elixe • As bot owner can run anti-nuke setup.");
       if (message.guild.id !== ANTI_NUKE_GUILD_ID) return fail("Anti-nuke setup is currently configured for the Elixe • As main server only.");
+      const entitlement = await getGuildEntitlement(message.guild.id);
+      if (!entitlement.active) return fail("This server has no active Elixe subscription. Redeem a code with ?redeem CODE to unlock anti-nuke protection.");
       const botMember = await message.guild.members.fetchMe().catch(() => null);
       const required = [
         [PermissionFlagsBits.ViewAuditLog, "View Audit Log"],
