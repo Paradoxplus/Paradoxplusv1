@@ -37,8 +37,8 @@ export async function recordSecurityEvent(guildId,event){
   severity:["info","warning","critical"].includes(event.severity)?event.severity:"warning",
   title:String(event.title||"Security event").slice(0,160),
   summary:String(event.summary||"").slice(0,1200),
-  actorId:/^\\d{15,22}$/.test(String(event.actorId||""))?String(event.actorId):null,
-  targetId:/^\\d{15,22}$/.test(String(event.targetId||""))?String(event.targetId):null
+  actorId:/^\d{15,22}$/.test(String(event.actorId||""))?String(event.actorId):null,
+  targetId:/^\d{15,22}$/.test(String(event.targetId||""))?String(event.targetId):null
  };
  const {rows}=await pool.query("INSERT INTO elixe_security_events(guild_id,kind,severity,title,summary,actor_id,target_id) VALUES($1,$2,$3,$4,$5,$6,$7) RETURNING id",[guildId,safe.kind,safe.severity,safe.title,safe.summary,safe.actorId,safe.targetId]);
  await pool.query("DELETE FROM elixe_security_events WHERE guild_id=$1 AND id NOT IN (SELECT id FROM elixe_security_events WHERE guild_id=$1 ORDER BY created_at DESC,id DESC LIMIT 500)",[guildId]);
