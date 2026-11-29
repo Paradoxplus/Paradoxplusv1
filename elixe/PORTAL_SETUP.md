@@ -41,7 +41,7 @@ The database migration creates:
 - \`elixe_subscriptions\` for guild-level subscription state
 - \`elixe_payment_events\` for provider event idempotency
 
-Checkout is intentionally disabled. No gateway has been selected or configured, no live prices have been inserted, and no payment webhook is active. Before accepting money, select a provider that supports the merchant's country, settlement bank and both required currencies; implement signature verification, idempotency, refunds, subscription state transitions and webhook replay protection.
+Checkout is intentionally disabled. No gateway has been selected or configured, no live prices have been inserted, and no payment webhook is active. Safepay is the first provider candidate to evaluate: its subscription documentation explicitly lists PKR and USD plan currencies and says subscriptions should only be activated after verified successful-payment webhook events. Confirm merchant eligibility, settlement terms, exact account currency support and recurring-payment availability directly with Safepay before implementation. Merchant onboarding and settlement-account setup must be handled by an adult who is legally authorized to represent the business. Then implement signature verification, idempotency, refunds, subscription state transitions and webhook replay protection.
 
 ## Current limitations
 
