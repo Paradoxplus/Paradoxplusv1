@@ -8,7 +8,9 @@
   "scripts": {
     "prestart": "node deploy-commands.js",
     "start": "node index.js",
-    "deploy": "node deploy-commands.js"
+    "deploy": "node deploy-commands.js",
+    "start:elixe": "node elixe/index.js",
+    "deploy:elixe": "node elixe/deploy-commands.js"
   },
   "engines": {
     "node": ">=20"
