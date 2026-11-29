@@ -73,7 +73,7 @@ export function createCustomerPortal(){
    const userRes=await discordRequest("/users/@me",tokens.access_token),user=await userRes.json().catch(()=>({}));
    if(!userRes.ok||!snowflake(user.id)){res.writeHead(502,{"set-cookie":clear});res.end("Could not verify your Discord account.");return true;}
    const raw=crypto.randomBytes(32).toString("hex"),hash=crypto.createHash("sha256").update(raw).digest("hex");
-   await pool.query("INSERT INTO elixe_customer_sessions(session_hash,user_id,username,avatar,access_token_enc,refresh_token_enc,expires_at) VALUES($1,$2,$3,$4,$5,$6,NOW()+($7||' seconds')::interval,NOW()+INTERVAL '30 days')",[hash,user.id,String(user.global_name||user.username||"Discord user").slice(0,100),user.avatar||null,encrypt(tokens.access_token),encrypt(tokens.refresh_token||""),String(tokens.expires_in||604800)]);
+   await pool.query("INSERT INTO elixe_customer_sessions(session_hash,user_id,username,avatar,access_token_enc,refresh_token_enc,expires_at,session_expires_at) VALUES($1,$2,$3,$4,$5,$6,NOW()+($7||' seconds')::interval,NOW()+INTERVAL '30 days')",[hash,user.id,String(user.global_name||user.username||"Discord user").slice(0,100),user.avatar||null,encrypt(tokens.access_token),encrypt(tokens.refresh_token||""),String(tokens.expires_in||604800)]);
    res.writeHead(302,{"location":"/app","set-cookie":["elixe_customer="+raw+"; HttpOnly; Secure; SameSite=Lax; Path=/; Max-Age=2592000",clear],"cache-control":"no-store"});res.end();return true;
   }
   if(url.pathname==="/auth/discord/logout"&&req.method==="POST"){
