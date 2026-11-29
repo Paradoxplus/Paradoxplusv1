@@ -190,6 +190,7 @@ body{background:radial-gradient(ellipse at 80% -20%,#ffffff0b,transparent 42%),#
    <div class="section-head"><div><h2>Protection settings</h2><p>Settings are saved separately for each server and applied by the existing Elixe bot.</p></div><span class="tag warn" id="config-status">Select a server</span></div>
    <article class="panel config-panel">
     <div class="feature-head"><div><h3 id="config-server-name">No server selected</h3><p id="config-server-help">Choose a connected server above to manage its protection settings.</p></div></div>
+    <div id="subscription-banner" class="notice hidden" role="status" style="margin:14px 0"></div>
     <div id="config-editor" class="hidden">
      <div class="config-label">Protection modules</div>
      <div class="config-modules">
@@ -283,6 +284,16 @@ async function loadConfiguration(server){
  setText("config-server-name",server.name||"Selected server");setText("config-server-help","Loading server-specific protection settings…");setText("config-status","Loading");$("config-editor").classList.add("hidden");
  try{
   const data=await api("/api/customer/config?guildId="+encodeURIComponent(server.id));currentConfig=data.config;
+  const entitlement=data.entitlement||{active:false,plan:"free",expiresAt:null};
+  const banner=$("subscription-banner");banner.classList.remove("hidden");
+  if(!entitlement.active){
+   banner.textContent="No active subscription for this server. Anti-nuke monitoring and dashboard controls are locked. Redeem a code in Discord with ?redeem CODE.";
+   setText("config-status","Subscription required");$("config-status").className="tag warn";
+   setText("config-server-help","This server is connected, but Elixe protection is inactive until a subscription is redeemed.");
+   $("config-editor").classList.add("hidden");return;
+  }
+  const planName=entitlement.plan==="basic"?"Basic":entitlement.plan.charAt(0).toUpperCase()+entitlement.plan.slice(1);
+  banner.textContent="Active subscription: "+planName+(entitlement.expiresAt?" · Expires "+new Date(entitlement.expiresAt).toLocaleString():" · Lifetime");
   const cfg=data.config,modules=cfg.modules||{};
   $("module-anti").checked=modules.antiNuke!==false;$("module-join").checked=modules.joinProtection!==false;$("module-audit").checked=modules.auditMonitoring!==false;
   const channel=$("log-channel");channel.replaceChildren();const none=document.createElement("option");none.value="";none.textContent="No alert channel";channel.append(none);
