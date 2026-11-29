@@ -1,4 +1,4 @@
-"""Audit-log based anti-nuke protection for the configured production guild."""
+"""Multi-guild audit-log based defensive anti-nuke protection."""
 from __future__ import annotations
 import logging, time
 from datetime import timedelta
@@ -7,8 +7,6 @@ import discord
 from discord.ext import commands
 
 log=logging.getLogger("paradoxplus.antinuke")
-PROTECTED_GUILD_ID=1572968551973654528
-BOT_OWNER_ID=1367968697884606524
 DANGEROUS=(
     "administrator","ban_members","kick_members","manage_guild","manage_roles",
     "manage_channels","manage_webhooks","manage_messages","mention_everyone",
@@ -27,15 +25,15 @@ class AntiNuke(commands.Cog):
 
     def trusted(self,guild,user_id):
         cfg=self.cfg(guild)
-        return bool(user_id and (user_id==guild.owner_id or user_id==BOT_OWNER_ID or
+        return bool(user_id and (user_id==guild.owner_id or user_id==self.bot.owner_id or
             (self.bot.user and user_id==self.bot.user.id) or
             user_id in [int(x) for x in cfg.get("antiNukeWhitelist",[]) if str(x).isdigit()] or
             user_id in [int(x) for x in cfg.get("antiNukeBotWhitelist",[]) if str(x).isdigit()]))
 
     async def alert(self,guild,text):
         try:
-            user=await self.bot.fetch_user(BOT_OWNER_ID)
-            embed=discord.Embed(title="🛡️ Paradoxplus • Security Alert",description=text[:3800],colour=discord.Colour.dark_grey())
+            user=await self.bot.fetch_user(self.bot.owner_id)
+            embed=discord.Embed(title="🛡️ Paradox • Core | Security Alert",description=text[:3800],colour=discord.Colour.from_rgb(117, 74, 226))
             embed.add_field(name="Server",value=f"{guild.name}\n{guild.id}",inline=False)
             await user.send(embed=embed)
         except Exception:
@@ -54,7 +52,7 @@ class AntiNuke(commands.Cog):
         return None
 
     async def destructive(self,guild,actor_id,kind,detail):
-        if guild.id!=PROTECTED_GUILD_ID or not actor_id or self.trusted(guild,actor_id): return
+        if not actor_id or self.trusted(guild,actor_id): return
         now=time.monotonic(); key=(guild.id,actor_id,kind); q=self.windows[key]
         while q and now-q[0]>12: q.popleft()
         q.append(now)
@@ -65,20 +63,16 @@ class AntiNuke(commands.Cog):
         if lock in self.locks: return
         self.locks.add(lock)
         try:
-            member=guild.get_member(actor_id) or await guild.fetch_member(actor_id)
-            if member and member.bannable:
-                await member.ban(reason="Paradoxplus anti-nuke: confirmed rapid destructive activity")
-                await self.alert(guild,f"Blocked rapid destructive activity and banned <@{actor_id}>. Trigger: {detail}")
-            else:
-                await self.alert(guild,f"Detected confirmed rapid destructive activity by <@{actor_id}>, but the bot cannot ban this actor. Check role hierarchy.")
-        except discord.HTTPException:
-            await self.alert(guild,f"Detected confirmed rapid destructive activity by <@{actor_id}>, but Discord rejected enforcement. Trigger: {detail}")
+            # Escalate to an incident alert, not an automatic ban. Server owners
+            # review the audit trail before taking irreversible action.
+            await self.alert(guild, f"High-confidence anti-nuke threshold reached for <@{actor_id}>. Trigger: {detail}. No automatic ban was issued; review the audit log.")
         finally:
-            self.locks.discard(lock); self.windows.pop(key,None)
+            self.locks.discard(lock)
+            self.windows.pop(key, None)
 
     @commands.Cog.listener()
     async def on_guild_role_create(self,role):
-        if role.guild.id!=PROTECTED_GUILD_ID: return
+        
         entry=await self.audit_executor(role.guild,discord.AuditLogAction.role_create,role.id)
         if not entry or not entry.user:
             if any(getattr(role.permissions,p,False) for p in DANGEROUS):
@@ -94,7 +88,7 @@ class AntiNuke(commands.Cog):
 
     @commands.Cog.listener()
     async def on_guild_role_update(self,before,after):
-        if after.guild.id!=PROTECTED_GUILD_ID: return
+        
         added=[p for p in DANGEROUS if not getattr(before.permissions,p,False) and getattr(after.permissions,p,False)]
         if not added: return
         entry=await self.audit_executor(after.guild,discord.AuditLogAction.role_update,after.id)
@@ -108,7 +102,7 @@ class AntiNuke(commands.Cog):
 
     @commands.Cog.listener()
     async def on_member_update(self,before,after):
-        if after.guild.id!=PROTECTED_GUILD_ID: return
+        
         added=[r for r in after.roles if r not in before.roles and any(getattr(r.permissions,p,False) for p in DANGEROUS)]
         if not added: return
         entry=await self.audit_executor(after.guild,discord.AuditLogAction.member_role_update,after.id)
@@ -123,7 +117,7 @@ class AntiNuke(commands.Cog):
     @commands.Cog.listener()
     async def on_guild_channel_delete(self,channel):
         guild=channel.guild
-        if guild.id!=PROTECTED_GUILD_ID: return
+        
         entry=await self.audit_executor(guild,discord.AuditLogAction.channel_delete,channel.id)
         if not entry or not entry.user:
             await self.alert(guild,f"Channel deleted but executor could not be identified: {channel.name}. Review audit logs.")
@@ -133,7 +127,7 @@ class AntiNuke(commands.Cog):
 
     @commands.Cog.listener()
     async def on_guild_role_delete(self,role):
-        if role.guild.id!=PROTECTED_GUILD_ID: return
+        
         entry=await self.audit_executor(role.guild,discord.AuditLogAction.role_delete,role.id)
         if not entry or not entry.user:
             await self.alert(role.guild,f"Role deleted but executor unknown: {role.name}.")
@@ -142,7 +136,7 @@ class AntiNuke(commands.Cog):
 
     @commands.Cog.listener()
     async def on_member_ban(self,guild,user):
-        if guild.id!=PROTECTED_GUILD_ID: return
+        
         await discord.utils.sleep_until(discord.utils.utcnow()+timedelta(seconds=1))
         try:
             async for entry in guild.audit_logs(limit=50,action=discord.AuditLogAction.ban):
@@ -154,21 +148,21 @@ class AntiNuke(commands.Cog):
     @commands.hybrid_group(name="antinuke",description="Configure server anti-nuke protection.",invoke_without_command=True)
     @commands.guild_only()
     async def antinuke(self,ctx):
-        if not (ctx.author.guild_permissions.manage_guild or ctx.author.guild_permissions.administrator or ctx.author.id==BOT_OWNER_ID):
+        if not (ctx.author.guild_permissions.manage_guild or ctx.author.guild_permissions.administrator or ctx.author.id==self.bot.owner_id):
             return await ctx.reply("You need Manage Server or Administrator.",mention_author=False)
         cfg=self.cfg(ctx.guild)
-        await ctx.reply(f"Protected server: {PROTECTED_GUILD_ID}\nWhitelist entries: {len(cfg.get('antiNukeWhitelist',[]))}\nBot whitelist entries: {len(cfg.get('antiNukeBotWhitelist',[]))}\nProtection handlers are active for the configured server.",mention_author=False)
+        await ctx.reply(f"Server: {ctx.guild.name}\nWhitelist entries: {len(cfg.get('antiNukeWhitelist',[]))}\nBot whitelist entries: {len(cfg.get('antiNukeBotWhitelist',[]))}\nAnti-nuke monitoring is enabled for this server.",mention_author=False)
 
     @antinuke.command(name="whitelist-add",description="Trust a member for anti-nuke protection.")
     async def whitelist_add(self,ctx,member:discord.Member):
-        if not (ctx.author.guild_permissions.administrator or ctx.author.id==BOT_OWNER_ID): return await ctx.reply("Administrator only.",mention_author=False)
+        if not (ctx.author.guild_permissions.administrator or ctx.author.id==self.bot.owner_id): return await ctx.reply("Administrator only.",mention_author=False)
         cfg=self.cfg(ctx.guild); rows=cfg.setdefault("antiNukeWhitelist",[])
         if str(member.id) not in [str(x) for x in rows]: rows.append(str(member.id))
         await self.bot.save_database(); await ctx.reply(f"Added {member.mention} to the anti-nuke whitelist.",mention_author=False)
 
     @antinuke.command(name="whitelist-remove",description="Remove a trusted member.")
     async def whitelist_remove(self,ctx,member:discord.Member):
-        if not (ctx.author.guild_permissions.administrator or ctx.author.id==BOT_OWNER_ID): return await ctx.reply("Administrator only.",mention_author=False)
+        if not (ctx.author.guild_permissions.administrator or ctx.author.id==self.bot.owner_id): return await ctx.reply("Administrator only.",mention_author=False)
         cfg=self.cfg(ctx.guild); cfg["antiNukeWhitelist"]=[str(x) for x in cfg.get("antiNukeWhitelist",[]) if str(x)!=str(member.id)]
         await self.bot.save_database(); await ctx.reply(f"Removed {member.mention} from the anti-nuke whitelist.",mention_author=False)
 
