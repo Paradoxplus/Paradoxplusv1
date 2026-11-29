@@ -5703,6 +5703,31 @@ client.on(Events.MessageCreate, async message => {
   if (!command) return;
   // ?redeem is handled by the dashboard service and must remain available.
   if (command === "redeem") return;
+    if (command === "rankhelp" || command === "help") {
+      const slashCommands = await message.guild.commands.fetch().catch(() => null);
+      const commandCount = 110 + (slashCommands?.size ?? 0);
+      const helpText =
+        "**ELIXE  /  COMMANDS**\n" +
+        "Prefix: \`" + prefix + "\`  ·  " + commandCount + " commands\n" +
+        "Use \`" + prefix + "help\` anytime to open this page.\n\n" +
+        "✦ **SECURITY**\nAnti-nuke · Automod · Moderation · Verification\n\n" +
+        "✦ **SERVER**\nRoles · Rank system · Logging · Backups · Utility\n\n" +
+        "✦ **COMMUNITY**\nWelcome · Tickets · Giveaways · Music · Recruitment\n\n" +
+        "✦ **TOOLS**\nVoice · Custom commands · Automation · Member tools";
+      const links = new ActionRowBuilder().addComponents(
+        new ButtonBuilder()
+          .setLabel("Invite Elixe")
+          .setEmoji("↗️")
+          .setStyle(ButtonStyle.Link)
+          .setURL("https://discord.com/oauth2/authorize?client_id=" + client.user.id + "&scope=bot+applications.commands&permissions=8"),
+        new ButtonBuilder()
+          .setLabel("Support")
+          .setEmoji("🎫")
+          .setStyle(ButtonStyle.Link)
+          .setURL("https://discord.com/channels/1568943817762017400/1572968553924141166")
+      );
+      return message.reply({ content: helpText, components: [links], allowedMentions: { repliedUser: false, parse: [] } });
+    }
   try {
     const entitlement = await getGuildEntitlement(message.guild.id);
     if (!entitlement.active) return message.reply({ content: "This server doesn't have an active Elixe plan. Redeem a code with `?redeem CODE`.", allowedMentions: { parse: [] } });
@@ -6767,31 +6792,7 @@ client.on(Events.MessageCreate, async message => {
       const target=await message.channel.messages.fetch(id).catch(()=>null);if(!target)return fail("Message not found in this channel.");
       await target.reactions.removeAll();prefixRecord("CLEAR_REACTIONS",null,"Message "+id);await saveDatabase();return send("REACTIONS CLEARED","Removed all reactions from that message.");
     }
-    if (command === "rankhelp" || command === "help") {
-      const slashCommands = await message.guild.commands.fetch().catch(() => null);
-      const commandCount = 110 + (slashCommands?.size ?? 0);
-      const helpText =
-        "**ELIXE  /  COMMANDS**\n" +
-        "Prefix: \`" + prefix + "\`  ·  " + commandCount + " commands\n" +
-        "Use \`" + prefix + "help\` anytime to open this page.\n\n" +
-        "✦ **SECURITY**\nAnti-nuke · Automod · Moderation · Verification\n\n" +
-        "✦ **SERVER**\nRoles · Rank system · Logging · Backups · Utility\n\n" +
-        "✦ **COMMUNITY**\nWelcome · Tickets · Giveaways · Music · Recruitment\n\n" +
-        "✦ **TOOLS**\nVoice · Custom commands · Automation · Member tools";
-      const links = new ActionRowBuilder().addComponents(
-        new ButtonBuilder()
-          .setLabel("Invite Elixe")
-          .setEmoji("↗️")
-          .setStyle(ButtonStyle.Link)
-          .setURL("https://discord.com/oauth2/authorize?client_id=" + client.user.id + "&scope=bot+applications.commands&permissions=8"),
-        new ButtonBuilder()
-          .setLabel("Support")
-          .setEmoji("🎫")
-          .setStyle(ButtonStyle.Link)
-          .setURL("https://discord.com/channels/1568943817762017400/1572968553924141166")
-      );
-      return message.reply({ content: helpText, components: [links], allowedMentions: { repliedUser: false, parse: [] } });
-    }
+
     if (command === "strikes") {
       const id = mentionedId(args[0]) || message.author.id;
       if (id !== message.author.id && !isBotOwner(message.author.id) && !message.member.permissions.has(PermissionFlagsBits.ModerateMembers) && !message.member.permissions.has(PermissionFlagsBits.Administrator)) return fail("Only staff can inspect another member's strike record.");
