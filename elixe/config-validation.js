@@ -1,5 +1,5 @@
 import {PermissionFlagsBits} from "discord.js";
-const snowflake=value=>/^\\d{17,20}$/.test(String(value??""));
+const snowflake=value=>/^[0-9]{17,20}$/.test(String(value??""));
 const ranges={actions:[2,10],seconds:[5,60],joins:[3,30],joinSeconds:[5,60]};
 export async function validateCustomerConfig(input,existing,guild){
  if(!input||typeof input!=="object"||Array.isArray(input))throw Error("Configuration must be an object.");
