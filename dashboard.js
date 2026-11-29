@@ -54,7 +54,7 @@ export function startDashboard({client,getGuildConfig,saveDatabase,getReliabilit
   };
   if(client.isReady()) void register(client); else client.once("ready",readyClient=>void register(readyClient));
  }
- const customerPortal=createCustomerPortal();
+ const customerPortal=createCustomerPortal({client});
  void customerPortal.init().then(()=>console.log("[Elixe Portal] Customer auth and billing schema ready.")).catch(error=>console.error("[Elixe Portal] Initialization failed:",error));
  const server=http.createServer(async(req,res)=>{
   try {
