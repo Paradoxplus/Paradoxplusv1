@@ -936,17 +936,16 @@ async function enforceRapidBanProtection(guild, bannedUser) {
       item.createdTimestamp <= Date.now() + 2000
     ).length;
 
-    // Alert on the first unauthorized ban; reserve automatic punishment for
-    // a confirmed burst so one-off moderation mistakes do not cause false bans.
+    // Treat every unauthorized ban as a threshold breach.
     await notifyAntiNukeOwner(
       guild,
       "Unauthorized member ban detected. Executor: <@" + executorId +
         "> (" + executorId + "). Banned user: <@" + bannedUser.id +
         "> (" + bannedUser.id + "). Bans by this executor in the last 12 seconds: " +
-        recentCount + "."
+        recentCount + ". Elixe is attempting immediate enforcement."
     );
 
-    if (recentCount < 3) return;
+    if (recentCount < 1) return;
 
     const actor = await guild.members.fetch(executorId).catch(() => null);
     if (!actor) {
