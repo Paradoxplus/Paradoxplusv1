@@ -17,6 +17,7 @@ export function createCustomerPortal({client}={}){
  const stateSecret=process.env.DASHBOARD_SESSION_SECRET;
  const encryptionRaw=process.env.DASHBOARD_OAUTH_ENCRYPTION_KEY||"";
  const encryptionKey=/^[a-f0-9]{64}$/i.test(encryptionRaw)?Buffer.from(encryptionRaw,"hex"):null;
+ const adminOwnerId=process.env.ELIXE_OWNER_ID||process.env.BOT_OWNER_ID||"1367968697884606524";
  const pool=databaseUrl?new Pool({connectionString:databaseUrl,max:3,connectionTimeoutMillis:8000}):null;
  let ready=false;
  const hmac=v=>crypto.createHmac("sha256",stateSecret||"disabled").update(v).digest("base64url");
@@ -30,6 +31,11 @@ export function createCustomerPortal({client}={}){
   await pool.query("CREATE TABLE IF NOT EXISTS elixe_billing_prices(plan_key TEXT NOT NULL,currency CHAR(3) NOT NULL CHECK(currency IN ('PKR','USD')),amount_minor BIGINT NOT NULL CHECK(amount_minor>=0),active BOOLEAN NOT NULL DEFAULT TRUE,updated_at TIMESTAMPTZ NOT NULL DEFAULT NOW(),PRIMARY KEY(plan_key,currency))");
   await pool.query("CREATE TABLE IF NOT EXISTS elixe_subscriptions(id BIGSERIAL PRIMARY KEY,user_id TEXT NOT NULL,guild_id TEXT NOT NULL,plan_key TEXT NOT NULL,currency CHAR(3) NOT NULL CHECK(currency IN ('PKR','USD')),status TEXT NOT NULL CHECK(status IN ('pending','active','past_due','cancelled','expired')),provider TEXT,provider_customer_id TEXT,provider_subscription_id TEXT,period_start TIMESTAMPTZ,period_end TIMESTAMPTZ,created_at TIMESTAMPTZ NOT NULL DEFAULT NOW(),updated_at TIMESTAMPTZ NOT NULL DEFAULT NOW(),UNIQUE(provider,provider_subscription_id))");
   await pool.query("CREATE INDEX IF NOT EXISTS elixe_subscriptions_guild_idx ON elixe_subscriptions(guild_id,status)");
+  await pool.query("ALTER TABLE elixe_subscriptions ADD COLUMN IF NOT EXISTS grant_source TEXT NOT NULL DEFAULT 'payment'");
+  await pool.query("ALTER TABLE elixe_subscriptions ADD COLUMN IF NOT EXISTS granted_by TEXT");
+  await pool.query("ALTER TABLE elixe_subscriptions ADD COLUMN IF NOT EXISTS grant_note TEXT");
+  await pool.query("CREATE INDEX IF NOT EXISTS elixe_subscriptions_user_guild_idx ON elixe_subscriptions(user_id,guild_id,status)");
+  await pool.query("CREATE TABLE IF NOT EXISTS elixe_subscription_audit(id BIGSERIAL PRIMARY KEY,user_id TEXT NOT NULL,guild_id TEXT NOT NULL,plan_key TEXT NOT NULL,action TEXT NOT NULL,actor_id TEXT NOT NULL,note TEXT,created_at TIMESTAMPTZ NOT NULL DEFAULT NOW())");
   await pool.query("CREATE TABLE IF NOT EXISTS elixe_payment_events(provider TEXT NOT NULL,event_id TEXT NOT NULL,received_at TIMESTAMPTZ NOT NULL DEFAULT NOW(),processed_at TIMESTAMPTZ,PRIMARY KEY(provider,event_id))");
   ready=true;
  }
@@ -59,7 +65,7 @@ export function createCustomerPortal({client}={}){
    if(!origin||!host){json(res,403,{error:"A same-origin request is required."});return true;}
    try{const parsed=new URL(origin),forwarded=String(req.headers["x-forwarded-proto"]||"https").split(",")[0].trim();if(parsed.host!==host||parsed.protocol!==forwarded+":"){json(res,403,{error:"Invalid request origin."});return true;}}catch{json(res,403,{error:"Invalid request origin."});return true;}
   }
-  if(!url.pathname.startsWith("/auth/discord")&&!url.pathname.startsWith("/api/customer/")&&!url.pathname.startsWith("/api/billing/"))return false;
+  if(!url.pathname.startsWith("/auth/discord")&&!url.pathname.startsWith("/api/customer/")&&!url.pathname.startsWith("/api/billing/")&&!url.pathname.startsWith("/api/admin/"))return false;
   if(!ready){json(res,503,{error:"Customer portal storage is not ready. Configure DATABASE_URL and restart the service."});return true;}
   if(url.pathname==="/auth/discord"&&req.method==="GET"){
    if(!clientId||!clientSecret||!redirect||!stateSecret||stateSecret.length<32||!encryptionKey){json(res,503,{error:"Discord customer sign-in is not configured. Required: DISCORD_CLIENT_ID, DISCORD_CLIENT_SECRET, DASHBOARD_URL (or DISCORD_CUSTOMER_REDIRECT_URI), DASHBOARD_SESSION_SECRET and DASHBOARD_OAUTH_ENCRYPTION_KEY (64 hex characters)."});return true;}
@@ -90,6 +96,43 @@ export function createCustomerPortal({client}={}){
   if(url.pathname==="/api/billing/plans"&&req.method==="GET"){
    const {rows}=await pool.query("SELECT plan_key,currency,amount_minor FROM elixe_billing_prices WHERE active=TRUE ORDER BY plan_key,currency");
    json(res,200,{currencies:["PKR","USD"],plans:rows.map(r=>({plan:r.plan_key,currency:r.currency,amountMinor:Number(r.amount_minor)})),checkoutEnabled:false});return true;
+  }
+  if(url.pathname==="/api/admin/subscriptions"&&(req.method==="GET"||req.method==="POST")){
+   const session=await getSession(req);
+   if(!session){json(res,401,{error:"Sign in with the owner Discord account."});return true;}
+   if(session.user_id!==adminOwnerId){json(res,403,{error:"Owner access required."});return true;}
+   if(req.method==="GET"){
+    const {rows}=await pool.query("SELECT id,user_id,guild_id,plan_key,status,grant_source,granted_by,grant_note,period_start,period_end,created_at FROM elixe_subscriptions WHERE grant_source='manual' ORDER BY created_at DESC LIMIT 100");
+    json(res,200,{subscriptions:rows});return true;
+   }
+   let raw="";for await(const chunk of req){raw+=chunk;if(raw.length>5000){json(res,413,{error:"Request too large"});return true;}}
+   let input;try{input=JSON.parse(raw||"{}");}catch{json(res,400,{error:"Invalid JSON"});return true;}
+   const userId=String(input.userId||"").trim(),guildId=String(input.guildId||"").trim(),action=input.action;
+   if(!snowflake(userId)||!snowflake(guildId)){json(res,400,{error:"Enter valid Discord user and server IDs."});return true;}
+   const note=String(input.note||"").trim().slice(0,300)||null;
+   const db=await pool.connect();
+   try{
+    await db.query("BEGIN");
+    if(action==="grant"){
+     const plan=String(input.plan||"").toLowerCase();
+     if(!["free","premium","elite"].includes(plan)){await db.query("ROLLBACK");json(res,400,{error:"Choose Free, Premium or Elite."});return true;}
+     const days=Number(input.days??30);
+     if(!Number.isInteger(days)||days<0||days>3650){await db.query("ROLLBACK");json(res,400,{error:"Duration must be 0 (lifetime) to 3650 days."});return true;}
+     await db.query("UPDATE elixe_subscriptions SET status='cancelled',updated_at=NOW() WHERE user_id=$1 AND guild_id=$2 AND status='active'",[userId,guildId]);
+     const inserted=await db.query("INSERT INTO elixe_subscriptions(user_id,guild_id,plan_key,currency,status,provider,provider_customer_id,provider_subscription_id,period_start,period_end,grant_source,granted_by,grant_note) VALUES($1,$2,$3,'USD','active','manual',$4,$5,NOW(),CASE WHEN $6=0 THEN NULL ELSE NOW()+($6||' days')::interval END,'manual',$4,$7) RETURNING id,user_id,guild_id,plan_key,status,period_start,period_end,grant_source,granted_by,grant_note,created_at",[userId,guildId,plan,session.user_id,crypto.randomUUID(),days,note]);
+     await db.query("INSERT INTO elixe_subscription_audit(user_id,guild_id,plan_key,action,actor_id,note) VALUES($1,$2,$3,'grant',$4,$5)",[userId,guildId,plan,session.user_id,note]);
+     await db.query("COMMIT");json(res,200,{ok:true,subscription:inserted.rows[0]});return true;
+    }
+    if(action==="revoke"){
+     const updated=await db.query("UPDATE elixe_subscriptions SET status='cancelled',updated_at=NOW() WHERE user_id=$1 AND guild_id=$2 AND status='active' RETURNING id,plan_key",[userId,guildId]);
+     if(!updated.rowCount){await db.query("ROLLBACK");json(res,404,{error:"No active subscription found for that user and server."});return true;}
+     const plan=updated.rows[0].plan_key;
+     await db.query("INSERT INTO elixe_subscription_audit(user_id,guild_id,plan_key,action,actor_id,note) VALUES($1,$2,$3,'revoke',$4,$5)",[userId,guildId,plan,session.user_id,note]);
+     await db.query("COMMIT");json(res,200,{ok:true,revoked:updated.rowCount});return true;
+    }
+    await db.query("ROLLBACK");json(res,400,{error:"Action must be grant or revoke."});return true;
+   }catch(error){await db.query("ROLLBACK").catch(()=>{});console.error("[Elixe admin subscriptions]",error.message);json(res,500,{error:"Could not update the subscription."});return true;}
+   finally{db.release();}
   }
   if(url.pathname.startsWith("/api/customer/")){
    const s=await getSession(req);if(!s){json(res,401,{error:"Sign in with Discord to continue."});return true;}
