@@ -9,19 +9,65 @@ const cookies = h => Object.fromEntries((h||"").split(";").map(x=>x.trim().split
 const equal = (a,b) => { const x=Buffer.from(a),y=Buffer.from(b); return x.length===y.length && crypto.timingSafeEqual(x,y); };
 export function startDashboard({client,getGuildConfig,saveDatabase,getReliability}) {
  const password=process.env.DASHBOARD_PASSWORD, secret=process.env.DASHBOARD_SESSION_SECRET, guildId=process.env.DASHBOARD_GUILD_ID;
- if(!password || password.length<16 || !secret || secret.length<32 || !/^\d{17,20}$/.test(guildId||"")) {
-  console.warn("Dashboard disabled: set DASHBOARD_PASSWORD (16+ chars), DASHBOARD_SESSION_SECRET (32+ chars), and DASHBOARD_GUILD_ID."); return;
- }
- const sign=v=>crypto.createHmac("sha256",secret).update(v).digest("base64url");
+ const dashboardEnabled=Boolean(password&&password.length>=16&&secret&&secret.length>=32&&/^\d{17,20}$/.test(guildId||""));
+ if(!dashboardEnabled) console.warn("Dashboard login/API disabled: set DASHBOARD_PASSWORD (16+ chars), DASHBOARD_SESSION_SECRET (32+ chars), and DASHBOARD_GUILD_ID. Linked-role endpoints can still run.");
+ const sessionSecret=secret||process.env.LINKED_ROLE_STATE_SECRET||process.env.DISCORD_CLIENT_SECRET||crypto.randomBytes(32).toString("hex");
+ const sign=v=>crypto.createHmac("sha256",sessionSecret).update(v).digest("base64url");
  const pack=v=>{const b=Buffer.from(JSON.stringify(v)).toString("base64url");return b+"."+sign(b);};
  const unpack=v=>{if(!v)return null;const [b,s]=v.split(".");if(!b||!s||!equal(s,sign(b)))return null;try{const x=JSON.parse(Buffer.from(b,"base64url").toString());return x.admin===true&&x.expiresAt>Date.now()?x:null;}catch{return null;}};
  const body=req=>new Promise((resolve,reject)=>{let raw="";req.on("data",c=>{raw+=c;if(raw.length>20000){reject(Error("Request too large"));req.destroy();}});req.on("end",()=>{try{resolve(raw?JSON.parse(raw):{});}catch{reject(Error("Invalid JSON"));}});});
  const attempts=new Map();
+ const linkedRoleClientId=()=>process.env.DISCORD_CLIENT_ID||process.env.CLIENT_ID||client.application?.id;
+ const linkedRoleClientSecret=process.env.DISCORD_CLIENT_SECRET;
+ const linkedRoleRedirectUri=process.env.DISCORD_REDIRECT_URI||((process.env.DASHBOARD_URL||"https://paradoxplusv1-production.up.railway.app").replace(/\/+$/,"")+"/linked-role/callback");
+ const linkedRoleStateSecret=process.env.LINKED_ROLE_STATE_SECRET||linkedRoleClientSecret||sessionSecret;
+ const linkedRoleSign=value=>crypto.createHmac("sha256",linkedRoleStateSecret).update(value).digest("base64url");
+ const linkedRolePage=(status,title,message)=>{res.writeHead(status,{"content-type":"text/html; charset=utf-8","cache-control":"no-store","x-content-type-options":"nosniff"});res.end("<!doctype html><html><head><meta charset=\"utf-8\"><meta name=\"viewport\" content=\"width=device-width,initial-scale=1\"><title>"+title+"</title></head><body style=\"margin:0;background:#101114;color:#f5f5f5;font:16px system-ui;display:grid;min-height:100vh;place-items:center\"><main style=\"max-width:520px;padding:32px;text-align:center\"><h1>"+title+"</h1><p>"+message+"</p><p style=\"color:#999\">You can close this tab and return to Discord.</p></main></body></html>");};
+ if(linkedRoleClientSecret&&process.env.DISCORD_TOKEN){
+  const register=async readyClient=>{
+   const appId=linkedRoleClientId();
+   if(!appId){console.warn("[LinkedRoles] Missing CLIENT_ID/DISCORD_CLIENT_ID; metadata registration skipped.");return;}
+   try{
+    const response=await fetch("https://discord.com/api/v10/applications/"+appId+"/role-connections/metadata",{method:"PUT",headers:{Authorization:"Bot "+process.env.DISCORD_TOKEN,"Content-Type":"application/json"},body:JSON.stringify([{type:7,key:"elixe_owner",name:"Elixe Owner",description:"Only the designated Elixe owner account qualifies for this linked role."}])});
+    if(!response.ok){const detail=(await response.text()).slice(0,500);console.error("[LinkedRoles] Metadata registration failed:",response.status,detail);return;}
+    console.log("[LinkedRoles] Registered Elixe Owner linked-role metadata.");
+   }catch(error){console.error("[LinkedRoles] Metadata registration error:",error);}
+  };
+  if(client.isReady()) void register(client); else client.once("ready",readyClient=>void register(readyClient));
+ }
  const server=http.createServer(async(req,res)=>{
   try {
    const url=new URL(req.url,"http://localhost"), cookie=cookies(req.headers.cookie);
+   if(req.method==="GET"&&url.pathname==="/linked-role"){
+    const appId=linkedRoleClientId();
+    if(!appId||!linkedRoleClientSecret||!linkedRoleRedirectUri||!linkedRoleStateSecret)return linkedRolePage(503,"Elixe linking unavailable","The linked-role OAuth settings are incomplete. Ask the server administrator to configure the application.");
+    const nonce=crypto.randomBytes(24).toString("hex"),issuedAt=Date.now(),payload=Buffer.from(JSON.stringify({nonce,issuedAt})).toString("base64url"),state=payload+"."+linkedRoleSign(payload);
+    res.writeHead(302,{"location":"https://discord.com/oauth2/authorize?"+new URLSearchParams({client_id:appId,redirect_uri:linkedRoleRedirectUri,response_type:"code",scope:"identify role_connections.write",state,prompt:"consent"}).toString(),"set-cookie":"elixe_lr_state="+nonce+"; HttpOnly; Secure; SameSite=Lax; Path=/linked-role; Max-Age=600","cache-control":"no-store"});return res.end();
+   }
+   if(req.method==="GET"&&url.pathname==="/linked-role/callback"){
+    const clearCookie="elixe_lr_state=; HttpOnly; Secure; SameSite=Lax; Path=/linked-role; Max-Age=0";
+    if(url.searchParams.has("error")){res.writeHead(400,{"set-cookie":clearCookie,"cache-control":"no-store"});return linkedRolePage(400,"Linking cancelled","Discord did not authorize the connection. You can retry from the Linked Roles screen.");}
+    const code=url.searchParams.get("code"),state=url.searchParams.get("state"),stateCookie=cookie.elixe_lr_state;
+    if(!code||!state||!stateCookie){res.writeHead(400,{"set-cookie":clearCookie,"cache-control":"no-store"});return linkedRolePage(400,"Link expired","The authorization request was incomplete or expired. Start again from Discord.");}
+    const [payload,signature]=state.split(".");
+    let stateData=null;
+    try{if(payload&&signature&&equal(signature,linkedRoleSign(payload))){stateData=JSON.parse(Buffer.from(payload,"base64url").toString("utf8"));}}catch{}
+    if(!stateData||!equal(String(stateData.nonce||""),stateCookie)||!Number.isFinite(stateData.issuedAt)||Date.now()-stateData.issuedAt>600000||Date.now()<stateData.issuedAt){res.writeHead(403,{"set-cookie":clearCookie,"cache-control":"no-store"});return linkedRolePage(403,"Verification expired","This link could not be verified. Start again from Discord.");}
+    const appId=linkedRoleClientId();
+    if(!appId||!linkedRoleClientSecret){res.writeHead(503,{"set-cookie":clearCookie,"cache-control":"no-store"});return linkedRolePage(503,"Linking unavailable","The linked-role application is not configured yet.");}
+    const tokenResponse=await fetch("https://discord.com/api/v10/oauth2/token",{method:"POST",headers:{"Content-Type":"application/x-www-form-urlencoded"},body:new URLSearchParams({client_id:appId,client_secret:linkedRoleClientSecret,grant_type:"authorization_code",code,redirect_uri:linkedRoleRedirectUri})});
+    const tokenData=await tokenResponse.json().catch(()=>({}));
+    if(!tokenResponse.ok||!tokenData.access_token){console.error("[LinkedRoles] OAuth token exchange failed:",tokenResponse.status,tokenData.error||"unknown error");res.writeHead(502,{"set-cookie":clearCookie,"cache-control":"no-store"});return linkedRolePage(502,"Discord authorization failed","Discord could not complete the account connection. Please try again.");}
+    const userResponse=await fetch("https://discord.com/api/v10/users/@me",{headers:{Authorization:"Bearer "+tokenData.access_token}});
+    const user=await userResponse.json().catch(()=>({}));
+    if(!userResponse.ok||!/^\d{17,20}$/.test(user.id||"")){res.writeHead(502,{"set-cookie":clearCookie,"cache-control":"no-store"});return linkedRolePage(502,"Account check failed","Elixe could not verify the Discord account. Please try again.");}
+    const ownerId=process.env.ELIXE_OWNER_USER_ID||"1367968697884606524",isOwner=user.id===ownerId;
+    const connectionResponse=await fetch("https://discord.com/api/v10/users/@me/applications/"+appId+"/role-connection",{method:"PUT",headers:{Authorization:"Bearer "+tokenData.access_token,"Content-Type":"application/json"},body:JSON.stringify({platform_name:"Elixe",platform_username:String(user.username||"Discord user").slice(0,100),metadata:{elixe_owner:isOwner?1:0}})});
+    if(!connectionResponse.ok){const detail=(await connectionResponse.text()).slice(0,500);console.error("[LinkedRoles] Role connection update failed:",connectionResponse.status,detail);res.writeHead(502,{"set-cookie":clearCookie,"cache-control":"no-store"});return linkedRolePage(502,"Role connection failed","Discord accepted the sign-in but could not save the linked-role status. Please try again later.");}
+    res.writeHead(200,{"set-cookie":clearCookie,"cache-control":"no-store"});return linkedRolePage(200,isOwner?"Elixe owner verified":"Discord account connected",isOwner?"Your account qualifies for the Elixe Owner linked role. If the server role is configured with the Elixe Owner requirement, Discord can grant it.":"This Discord account is connected, but it does not qualify for the Elixe Owner linked role.");
+   }
    if(req.method==="GET"&&url.pathname==="/healthz"){const status=await getReliability?.()||{};const healthy=status.database==="Online"&&(status.gateway==="Online"||status.lease==="Standby");return json(res,healthy?200:503,{ok:healthy,...status});}
-   if(req.method==="POST"&&url.pathname==="/auth/login"){
+   if(req.method==="POST"&&url.pathname==="/auth/login"){\n    if(!dashboardEnabled)return json(res,503,{error:"Dashboard login is not configured."});
     const ip=req.socket.remoteAddress||"unknown",now=Date.now();let a=attempts.get(ip)||{count:0,until:now+600000};
     if(a.until<now)a={count:0,until:now+600000};if(a.count>=8)return json(res,429,{error:"Too many attempts. Wait 10 minutes."});
     if(req.headers.origin&&req.headers.host&&new URL(req.headers.origin).host!==req.headers.host)return json(res,403,{error:"Invalid request origin."});
