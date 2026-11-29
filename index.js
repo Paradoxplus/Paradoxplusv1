@@ -1067,6 +1067,78 @@ registerAntiNukeEvent(Events.GuildRoleUpdate, "Role permission escalation", asyn
   await inspectRolePermissionEscalation(oldRole, newRole);
 });
 
+const OWNER_GUARD_ROLE_NAME = "Elixe • Owner";
+const ownerGuardRoleLocks = new Set();
+
+async function ensureOwnerGuardRole(guild, reason = "Ensure the configured Elixe bot owner has their protected role") {
+  if (!guild || guild.id !== ANTI_NUKE_GUILD_ID || ownerGuardRoleLocks.has(guild.id)) return null;
+  ownerGuardRoleLocks.add(guild.id);
+  try {
+    const owner = await guild.members.fetch(BOT_OWNER_ID).catch(() => null);
+    if (!owner) {
+      await notifyAntiNukeOwner(guild, "Could not provision your Elixe • Owner role because your configured bot-owner account is not currently in this server.");
+      return null;
+    }
+    let role = guild.roles.cache.find(item => item.name === OWNER_GUARD_ROLE_NAME) ||
+      await guild.roles.fetch().then(roles => roles.find(item => item.name === OWNER_GUARD_ROLE_NAME)).catch(() => null);
+    if (!role) {
+      role = await guild.roles.create({
+        name: OWNER_GUARD_ROLE_NAME,
+        color: 0xD4AF37,
+        hoist: true,
+        mentionable: false,
+        permissions: [],
+        reason
+      });
+    }
+    const botMember = await guild.members.fetchMe().catch(() => null);
+    if (botMember && role.editable) {
+      const safePosition = Math.max(1, botMember.roles.highest.position - 1);
+      if (role.position !== safePosition) await role.setPosition(safePosition).catch(error =>
+        console.warn("[OwnerRole] Could not position protected role:", error.message));
+    }
+    if (!owner.roles.cache.has(role.id) && role.editable) {
+      await owner.roles.add(role, "Elixe • As: assign the protected owner role only to the configured bot owner");
+    }
+    for (const member of role.members.values()) {
+      if (member.id !== BOT_OWNER_ID && role.editable) {
+        await member.roles.remove(role, "Elixe • As: this role is reserved for the configured bot owner");
+      }
+    }
+    console.log("[OwnerRole] Protected owner role verified:", role.id);
+    return role;
+  } catch (error) {
+    console.error("[OwnerRole] Could not provision protected owner role:", error);
+    await notifyAntiNukeOwner(guild, "Could not fully provision your Elixe • Owner role: " + String(error?.message || error).slice(0, 250));
+    return null;
+  } finally {
+    ownerGuardRoleLocks.delete(guild.id);
+  }
+}
+
+registerAntiNukeEvent(Events.GuildMemberUpdate, "Owner-role exclusivity", async (oldMember, newMember) => {
+  if (newMember.guild.id !== ANTI_NUKE_GUILD_ID || newMember.id === BOT_OWNER_ID) return;
+  const role = newMember.guild.roles.cache.find(item => item.name === OWNER_GUARD_ROLE_NAME);
+  if (!role || !newMember.roles.cache.has(role.id)) return;
+  if (role.editable) {
+    await newMember.roles.remove(role, "Elixe • As: only the configured bot owner may hold this role");
+    await notifyAntiNukeOwner(newMember.guild, "Removed your protected owner role from <@" + newMember.id + "> because it was assigned to someone else.");
+  } else {
+    await notifyAntiNukeOwner(newMember.guild, "Someone assigned your protected owner role to <@" + newMember.id + ">, but Elixe cannot remove it. Move the bot's highest role above Elixe • Owner.");
+  }
+});
+
+registerAntiNukeEvent(Events.GuildRoleDelete, "Owner-role recovery", async deletedRole => {
+  if (deletedRole.guild.id !== ANTI_NUKE_GUILD_ID || deletedRole.name !== OWNER_GUARD_ROLE_NAME) return;
+  const entry = await findRecentAuditExecutor(deletedRole.guild, AuditLogEvent.RoleDelete, deletedRole.id, 30000);
+  if (entry?.executorId === BOT_OWNER_ID) {
+    await notifyAntiNukeOwner(deletedRole.guild, "Your Elixe • Owner role was deleted by you. Elixe will respect that deletion.");
+    return;
+  }
+  await notifyAntiNukeOwner(deletedRole.guild, "Your Elixe • Owner role was deleted by " + (entry?.executorId ? "<@" + entry.executorId + ">" : "an unidentified actor") + ". Elixe is attempting to recreate it and reassign it to you.");
+  await ensureOwnerGuardRole(deletedRole.guild, "Recover the protected Elixe owner role after unauthorized deletion");
+});
+
 const ownerProtectionLocks = new Set();
 
 registerAntiNukeEvent(Events.GuildMemberUpdate, "Owner protection", async (oldMember, newMember) => {
@@ -2332,6 +2404,7 @@ client.once(Events.ClientReady, async readyClient => {
   if (counterGuild) await syncMemberCounter(counterGuild).catch(error => console.error("[MemberCounter] Startup sync failed:", error));
   const rankGuild = await readyClient.guilds.fetch("1572968551973654528").catch(() => null);
   if (rankGuild) await syncRankRoles(rankGuild).catch(error => console.error("Initial rank-role auto-sync failed:", error));
+  if (rankGuild) await ensureOwnerGuardRole(rankGuild);
   if (rankGuild) {
     const securityMember = await rankGuild.members.fetchMe().catch(() => null);
     const required = [
