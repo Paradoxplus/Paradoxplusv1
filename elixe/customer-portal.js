@@ -1,6 +1,6 @@
 import crypto from "node:crypto";
 import pg from "pg";
-import {getConfig,saveConfig} from "./storage.js";
+import {getConfig,saveConfig,listSecurityEvents} from "./storage.js";
 import {validateCustomerConfig} from "./config-validation.js";
 const {Pool}=pg;
 const snowflake=v=>/^\d{17,20}$/.test(String(v||""));
@@ -102,6 +102,18 @@ export function createCustomerPortal({client}={}){
      const manageable=guilds.filter(g=>snowflake(g.id)&&((BigInt(g.permissions||"0")&BigInt(0x20))===BigInt(0x20)||g.owner===true)).map(g=>({id:g.id,name:g.name,icon:g.icon?("https://cdn.discordapp.com/icons/"+g.id+"/"+g.icon+".png?size=128"):null,owner:g.owner===true,botAdded:botGuildIds.has(g.id)}));
      json(res,200,{servers:manageable});return true;
     }catch(error){json(res,401,{error:"Your Discord session needs refreshing. Sign in again."});return true;}
+   }
+   if(url.pathname==="/api/customer/events"&&req.method==="GET"){
+    const guildId=url.searchParams.get("guildId");
+    if(!snowflake(guildId)){json(res,400,{error:"Invalid server ID"});return true;}
+    try{
+     const access=await freshAccess(s),response=await discordRequest("/users/@me/guilds",access),guilds=await response.json().catch(()=>[]);
+     const allowed=Array.isArray(guilds)&&guilds.some(g=>g.id===guildId&&(g.owner===true||((BigInt(g.permissions||"0")&BigInt(0x20))===BigInt(0x20))));
+     if(!allowed){json(res,403,{error:"You must own this server or have Manage Server permission."});return true;}
+     if(!client?.guilds?.cache?.has(guildId)){json(res,409,{error:"Add Elixe to this server before viewing its security activity."});return true;}
+     const events=await listSecurityEvents(guildId,30);
+     json(res,200,{events});return true;
+    }catch(error){console.error("[Elixe events API]",error.message);json(res,502,{error:"Could not load this server's security activity."});return true;}
    }
    if(url.pathname==="/api/customer/config"&&(req.method==="GET"||req.method==="POST")){
     let input={};
