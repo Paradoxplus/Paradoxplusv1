@@ -19,6 +19,8 @@ export async function initStore(){
  await pool.query("ALTER TABLE elixe_subscriptions ADD COLUMN IF NOT EXISTS grant_note TEXT");
  await pool.query("CREATE TABLE IF NOT EXISTS elixe_subscription_audit(id BIGSERIAL PRIMARY KEY,user_id TEXT NOT NULL,guild_id TEXT NOT NULL,plan_key TEXT NOT NULL,action TEXT NOT NULL,actor_id TEXT NOT NULL,note TEXT,created_at TIMESTAMPTZ NOT NULL DEFAULT NOW())");
  await pool.query("CREATE TABLE IF NOT EXISTS elixe_subscription_codes(code_hash TEXT PRIMARY KEY,code_hint TEXT NOT NULL,plan_key TEXT NOT NULL,duration_days INTEGER NOT NULL CHECK(duration_days>=0),status TEXT NOT NULL DEFAULT 'available' CHECK(status IN ('available','redeemed','revoked','expired')),created_by TEXT NOT NULL,created_at TIMESTAMPTZ NOT NULL DEFAULT NOW(),expires_at TIMESTAMPTZ,redeemed_by TEXT,redeemed_guild_id TEXT,redeemed_at TIMESTAMPTZ,subscription_id BIGINT)");
+ await pool.query("ALTER TABLE elixe_subscription_codes ADD COLUMN IF NOT EXISTS id BIGSERIAL");
+ await pool.query("CREATE UNIQUE INDEX IF NOT EXISTS elixe_subscription_codes_id_idx ON elixe_subscription_codes(id)");
  await pool.query("CREATE INDEX IF NOT EXISTS elixe_subscription_codes_status_idx ON elixe_subscription_codes(status,created_at DESC)");
 }
 export async function getConfig(id){
@@ -92,12 +94,12 @@ export async function createSubscriptionCodes({plan,count,durationDays,createdBy
 export async function listSubscriptionCodes(limit=100){
  if(!pool)throw new Error("Elixe storage is not initialized.");
  const n=Math.max(1,Math.min(200,Number.isInteger(limit)?limit:100));
- const {rows}=await pool.query("SELECT code_hint,plan_key,duration_days,status,created_by,created_at,expires_at,redeemed_by,redeemed_guild_id,redeemed_at FROM elixe_subscription_codes ORDER BY created_at DESC LIMIT $1",[n]);
+ const {rows}=await pool.query("SELECT id,code_hint,plan_key,duration_days,status,created_by,created_at,expires_at,redeemed_by,redeemed_guild_id,redeemed_at FROM elixe_subscription_codes ORDER BY created_at DESC LIMIT $1",[n]);
  return rows;
 }
-export async function revokeSubscriptionCode(codeHint){
+export async function revokeSubscriptionCode(id){
  if(!pool)throw new Error("Elixe storage is not initialized.");
- const {rows}=await pool.query("UPDATE elixe_subscription_codes SET status='revoked' WHERE code_hint=$1 AND status='available' RETURNING code_hint",[String(codeHint||"")]);
+ const {rows}=await pool.query("UPDATE elixe_subscription_codes SET status='revoked' WHERE id=$1 AND status='available' RETURNING id",[Number(id)]);
  return rows.length>0;
 }
 export async function redeemSubscriptionCode({code,userId,guildId}){
