@@ -5750,7 +5750,10 @@ client.on(Events.MessageCreate, async message => {
         helpTextLength: helpText.length
       });
       try {
-        await message.reply({ content: helpText, allowedMentions: { repliedUser: false, parse: [] } });
+        await originalGuildTextSend.call(message.channel, {
+          content: helpText,
+          allowedMentions: { repliedUser: false, parse: [] }
+        });
         console.log("[PREFIX DEBUG] Help reply sent", { channelId: message.channelId });
       } catch (error) {
         console.error("[PREFIX DEBUG] Help reply failed", {
