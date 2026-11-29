@@ -87,7 +87,7 @@ def create_dashboard_app(bot_ref: dict[str, Any], reliability: Any) -> FastAPI:
     @app.get("/healthz")
     async def healthz() -> JSONResponse:
         status = await reliability()
-        healthy = status.get("database") == "Online" and status.get("gateway") == "Online"
+        healthy = status.get("database") == "Online" and (status.get("gateway") == "Online" or status.get("lease") == "Standby")
         return JSONResponse({"ok": healthy, **status}, status_code=200 if healthy else 503)
 
     @app.get("/", response_class=HTMLResponse)
@@ -148,7 +148,7 @@ def create_dashboard_app(bot_ref: dict[str, Any], reliability: Any) -> FastAPI:
         try:
             await guild.fetch_roles()
             members = [member async for member in guild.fetch_members(limit=None)]
-        except discord.Forbidden:
+        except (discord.Forbidden, discord.HTTPException):
             members = list(guild.members)
         roles = {role.id: role for role in guild.roles}
         def role_info(role: discord.Role) -> dict[str, Any]:
