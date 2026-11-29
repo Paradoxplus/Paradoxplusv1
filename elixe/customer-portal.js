@@ -1,6 +1,6 @@
 import crypto from "node:crypto";
 import pg from "pg";
-import {getConfig,saveConfig,listSecurityEvents} from "./storage.js";
+import {getConfig,saveConfig,listSecurityEvents,createSubscriptionCodes,listSubscriptionCodes,revokeSubscriptionCode} from "./storage.js";
 import {validateCustomerConfig} from "./config-validation.js";
 const {Pool}=pg;
 const snowflake=v=>/^\d{17,20}$/.test(String(v||""));
@@ -96,6 +96,31 @@ export function createCustomerPortal({client}={}){
   if(url.pathname==="/api/billing/plans"&&req.method==="GET"){
    const {rows}=await pool.query("SELECT plan_key,currency,amount_minor FROM elixe_billing_prices WHERE active=TRUE ORDER BY plan_key,currency");
    json(res,200,{currencies:["PKR","USD"],plans:rows.map(r=>({plan:r.plan_key,currency:r.currency,amountMinor:Number(r.amount_minor)})),checkoutEnabled:false});return true;
+  }
+  if(url.pathname==="/api/admin/codes"&&(req.method==="GET"||req.method==="POST")){
+   const session=await getSession(req);
+   if(!session){json(res,401,{error:"Sign in with the owner Discord account."});return true;}
+   if(session.user_id!==adminOwnerId){json(res,403,{error:"Owner access required."});return true;}
+   if(req.method==="GET"){
+    const codes=await listSubscriptionCodes(100);
+    json(res,200,{codes});return true;
+   }
+   let raw="";for await(const chunk of req){raw+=chunk;if(raw.length>6000){json(res,413,{error:"Request too large"});return true;}}
+   let input;try{input=JSON.parse(raw||"{}");}catch{json(res,400,{error:"Invalid JSON"});return true;}
+   try{
+    if(input.action==="generate"){
+     const codes=await createSubscriptionCodes({plan:input.plan,count:Number(input.count),durationDays:Number(input.durationDays),createdBy:session.user_id,expiresAt:input.expiresAt||null});
+     json(res,201,{ok:true,codes});return true;
+    }
+    if(input.action==="revoke"){
+     const id=Number(input.id);
+     if(!Number.isSafeInteger(id)||id<1){json(res,400,{error:"Invalid code record."});return true;}
+     const revoked=await revokeSubscriptionCode(id);
+     if(!revoked){json(res,404,{error:"Code not found or already redeemed/revoked."});return true;}
+     json(res,200,{ok:true});return true;
+    }
+    json(res,400,{error:"Action must be generate or revoke."});return true;
+   }catch(error){json(res,400,{error:error.message||"Could not manage subscription codes."});return true;}
   }
   if(url.pathname==="/api/admin/subscriptions"&&(req.method==="GET"||req.method==="POST")){
    const session=await getSession(req);

@@ -5,6 +5,7 @@ import fs from "node:fs/promises";
 import { createReadStream } from "node:fs";
 import path from "node:path";
 import { createCustomerPortal } from "./elixe/customer-portal.js";
+import { redeemSubscriptionCode } from "./elixe/storage.js";
 const htmlPath = path.join(process.cwd(), "dashboard", "index.html");
 const publicHtmlPath = path.join(process.cwd(), "dashboard", "public.html");
 const json = (res,status,data) => { res.writeHead(status,{"content-type":"application/json; charset=utf-8","cache-control":"no-store"}); res.end(JSON.stringify(data)); };
@@ -56,6 +57,24 @@ export function startDashboard({client,getGuildConfig,saveDatabase,getReliabilit
  }
  const customerPortal=createCustomerPortal({client});
  void customerPortal.init().then(()=>console.log("[Elixe Portal] Customer auth and billing schema ready.")).catch(error=>console.error("[Elixe Portal] Initialization failed:",error));
+ const redeemHandler=async message=>{
+  if(!message.guild||message.author?.bot)return;
+  const content=String(message.content||"").trim();
+  if(!/^\?redeem(?:\s+code)?\s+/i.test(content))return;
+  const match=content.match(/^\?redeem(?:\s+code)?\s+"?([A-Za-z0-9-]+)"?\s*$/i);
+  if(!match)return message.reply({content:"Usage: `?redeem CODE` or `?redeem code \"CODE\"`",allowedMentions:{parse:[]}});
+  if(message.guild.ownerId!==message.author.id&&!message.member?.permissions?.has(PermissionFlagsBits.ManageGuild))return message.reply({content:"Only the server owner or a member with Manage Server can redeem a subscription for this server.",allowedMentions:{parse:[]}});
+  try{
+   const result=await redeemSubscriptionCode({code:match[1],userId:message.author.id,guildId:message.guild.id});
+   const plan=result.plan.charAt(0).toUpperCase()+result.plan.slice(1);
+   const expiry=result.expiresAt?"Expires <t:"+Math.floor(new Date(result.expiresAt).getTime()/1000)+":F>.":"Lifetime access.";
+   return message.reply({content:"**Elixe subscription activated**\nPlan: **"+plan+"**\n"+expiry+"\nThis code can no longer be redeemed.",allowedMentions:{parse:[]}});
+  }catch(error){
+   return message.reply({content:"**Code redemption failed**\n"+String(error.message||"Could not redeem this code.").slice(0,300),allowedMentions:{parse:[]}});
+  }
+ };
+ client.on("messageCreate",redeemHandler);
+
  const server=http.createServer(async(req,res)=>{
   try {
    const url=new URL(req.url,"http://localhost"), cookie=cookies(req.headers.cookie);
