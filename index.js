@@ -181,8 +181,6 @@ function createZip(entries) {
 }
 
 
-// Elixe security runs on this existing gateway client; no second bot process is created.
-const elixeSecurityReady = initStore();
 const client = new Client({
   intents: [GatewayIntentBits.Guilds, GatewayIntentBits.GuildMembers, GatewayIntentBits.GuildModeration, GatewayIntentBits.GuildMessages, GatewayIntentBits.GuildMessageReactions, GatewayIntentBits.MessageContent, GatewayIntentBits.GuildVoiceStates],
   partials: [Partials.GuildMember, Partials.Message, Partials.Reaction, Partials.User, Partials.Channel]
@@ -6874,7 +6872,7 @@ async function acquireBotLeaseAndStart() {
 }
 
 await initRecruitmentDatabase();
-await elixeSecurityReady;
+await initStore();
 if (!isRecruitmentDatabaseReady()) {
   throw new Error("[Failover] PostgreSQL initialization failed. Bot startup is blocked until Neon is reachable.");
 }
