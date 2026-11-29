@@ -232,7 +232,7 @@ function decorateBotPayload(payload, guild) {
   if (typeof result.content === "string") result.content = result.content
     .replace(/Premium ticket portal published/gi, "Ticket panel posted")
     .replace(/redeem a code with \`?\?redeem CODE\`? to unlock anti-nuke protection/gi, "redeem a code with ?redeem CODE to enable anti-nuke")
-    .replace(/This server doesn't have an active Elixe plan\\./gi, "This server doesn't have an active Elixe plan.");
+    .replace(/This server doesn't have an active Elixe plan\./gi, "This server doesn't have an active Elixe plan.");
   if (Array.isArray(result.embeds)) {
     result.embeds = result.embeds.map(embed => {
       const data = normalizeEmbedData(embed);
