@@ -61,7 +61,7 @@ class ParadoxPlusBot(commands.Bot):
 
     async def _write_local_cache(self) -> None:
         self.data_dir.mkdir(parents=True, exist_ok=True)
-        path = self.data_dir / "database.json"
+        path = self.data_dir / "guild-config.json"
         temp = path.with_suffix(".json.tmp")
         temp.write_text(json.dumps(self.database, ensure_ascii=False, indent=2), "utf-8")
         temp.replace(path)
@@ -77,6 +77,7 @@ class ParadoxPlusBot(commands.Bot):
         await self.load_extension("paradoxplus.cogs.moderation")
         await self.load_extension("paradoxplus.cogs.ai_chat")
         await self.load_extension("paradoxplus.cogs.general")
+        await self.load_extension("paradoxplus.cogs.backup")
         synced = await self.tree.sync()
         log.info("Synced %s application command(s).", len(synced))
         log.info("Python Discord client setup complete; remaining legacy command parity is in progress.")
