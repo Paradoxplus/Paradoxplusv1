@@ -904,40 +904,87 @@ async function notifyAntiNukeOwner(guild, message) {
 }
 
 async function enforceRapidBanProtection(guild, bannedUser) {
-  if (guild.id !== ANTI_NUKE_GUILD_ID) return;
-  const lockKey = guild.id + ":rapid-ban";
-  if (antiNukeActorLocks.has(lockKey)) return;
-  antiNukeActorLocks.add(lockKey);
+  if (guild.id !== ANTI_NUKE_GUILD_ID || !bannedUser?.id) return;
+
   try {
-    await new Promise(resolve => setTimeout(resolve, 900));
+    // Allow Discord's audit log to receive the event, then match this exact target.
+    await new Promise(resolve => setTimeout(resolve, 1000));
+    const entry = await findRecentAuditExecutor(
+      guild,
+      AuditLogEvent.MemberBanAdd,
+      bannedUser.id,
+      30000
+    );
+
+    if (!entry?.executorId) {
+      await notifyAntiNukeOwner(
+        guild,
+        "A member ban was detected, but Elixe could not identify the executor from the audit log. Banned user: <@" +
+          bannedUser.id + "> (" + bannedUser.id + "). Check that the bot has View Audit Log permission."
+      );
+      return;
+    }
+
+    const executorId = entry.executorId;
+    if (isAntiNukeTrustedActor(guild, executorId)) return;
+
     const logs = await guild.fetchAuditLogs({ type: AuditLogEvent.MemberBanAdd, limit: 50 });
     const cutoff = Date.now() - 12000;
-    const recent = [...logs.entries.values()].filter(entry =>
-      entry.targetId && entry.createdTimestamp >= cutoff &&
-      entry.createdTimestamp <= Date.now() + 2000 && entry.executorId
+    const recentCount = [...logs.entries.values()].filter(item =>
+      item.executorId === executorId &&
+      item.createdTimestamp >= cutoff &&
+      item.createdTimestamp <= Date.now() + 2000
+    ).length;
+
+    // Alert on the first unauthorized ban; reserve automatic punishment for
+    // a confirmed burst so one-off moderation mistakes do not cause false bans.
+    await notifyAntiNukeOwner(
+      guild,
+      "Unauthorized member ban detected. Executor: <@" + executorId +
+        "> (" + executorId + "). Banned user: <@" + bannedUser.id +
+        "> (" + bannedUser.id + "). Bans by this executor in the last 12 seconds: " +
+        recentCount + "."
     );
-    const counts = new Map();
-    for (const entry of recent) counts.set(entry.executorId, (counts.get(entry.executorId) || 0) + 1);
-    const candidates = [...counts.entries()].filter(([actorId, count]) => count >= 3 && !isAntiNukeTrustedActor(guild, actorId));
-    for (const [executorId, count] of candidates) {
-      const actor = await guild.members.fetch(executorId).catch(() => null);
-      if (!actor) {
-        await notifyAntiNukeOwner(guild, "Detected " + count + " bans in 12 seconds by user ID " + executorId + ", but the executor was no longer in the server.");
-        continue;
-      }
-      if (!actor.bannable) {
-        await notifyAntiNukeOwner(guild, "Detected " + count + " bans in 12 seconds by <@" + executorId + ">, but Discord says the executor is not bannable. Check bot permissions and role hierarchy.");
-        continue;
-      }
-      await actor.ban({ reason: "Elixe • As anti-nuke: rapid mass-ban activity (" + count + " bans in 12 seconds)" });
-      console.error("[ANTI-NUKE] Banned rapid mass-ban executor:", executorId, "bans:", count);
-      await notifyAntiNukeOwner(guild, "Banned <@" + executorId + "> after detecting " + count + " bans in 12 seconds.");
+
+    if (recentCount < 3) return;
+
+    const actor = await guild.members.fetch(executorId).catch(() => null);
+    if (!actor) {
+      await notifyAntiNukeOwner(
+        guild,
+        "Mass-ban threshold reached (" + recentCount +
+          " bans in 12 seconds) by user ID " + executorId +
+          ", but the executor is no longer in the server."
+      );
+      return;
     }
+    if (!actor.bannable) {
+      await notifyAntiNukeOwner(
+        guild,
+        "Mass-ban threshold reached (" + recentCount +
+          " bans in 12 seconds) by <@" + executorId +
+          ">, but Discord says the executor is not bannable. Check bot permissions and role hierarchy."
+      );
+      return;
+    }
+
+    await actor.ban({
+      reason: "Elixe • As anti-nuke: rapid mass-ban activity (" +
+        recentCount + " bans in 12 seconds)"
+    });
+    console.error("[ANTI-NUKE] Banned rapid mass-ban executor:", executorId, "bans:", recentCount);
+    await notifyAntiNukeOwner(
+      guild,
+      "Banned <@" + executorId + "> after detecting " +
+        recentCount + " bans in 12 seconds."
+    );
   } catch (error) {
     console.error("[ANTI-NUKE] Rapid-ban protection failed:", error);
-    await notifyAntiNukeOwner(guild, "Rapid-ban detection encountered an error: " + String(error?.message || error).slice(0, 300));
-  } finally {
-    antiNukeActorLocks.delete(lockKey);
+    await notifyAntiNukeOwner(
+      guild,
+      "Ban detection encountered an error: " +
+        String(error?.message || error).slice(0, 300)
+    );
   }
 }
 
