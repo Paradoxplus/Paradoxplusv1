@@ -4,22 +4,25 @@
 
 This branch is an isolated migration workspace. The Node.js implementation on `main` remains the production source of truth. No Railway settings, production environment variables, database rows, or live deployment are changed by this branch.
 
-The Python entry point is deliberately guarded: it refuses to connect to Discord unless `PYTHON_MIGRATION_ENABLE=true` is explicitly set. Do not enable it in production until parity and failover tests are complete.
+The Python entry point is deliberately guarded: it refuses to connect to Discord unless `PYTHON_MIGRATION_ENABLE=true` is explicitly set. Do not enable it in production until command, dashboard, persistence, and failover parity tests are complete.
 
-## Stage 1 — foundation
+## Completed groundwork
 
-- Python 3.12-compatible dependency manifest.
-- discord.py client with the gateway intents currently enabled by the Node.js bot.
-- Environment configuration preserving `DISCORD_TOKEN`, `DATABASE_URL`, `PORT`, and the existing owner ID default.
-- Explicit startup guard requiring shared PostgreSQL and an opt-in migration flag.
+- Python dependency manifest and package layout.
+- discord.py client configured with the gateway intents enabled by the current Node.js bot.
+- Environment configuration retaining `DISCORD_TOKEN`, `DATABASE_URL`, and `PORT`.
+- Startup guard that prevents accidental production gateway connection.
+- PostgreSQL schema initialization matching the current recruitment, message archive, shared bot state, and gateway lease tables.
+- Python methods for shared JSON state, primary-presence heartbeat, and the existing 20-second fenced lease acquire/renew/release semantics.
 
-## Remaining stages — not yet ported
+## Not yet migrated
 
-1. PostgreSQL schema, recruitment persistence, shared JSON state, and fenced primary/standby lease behavior.
-2. Slash-command registration and all interaction handlers.
-3. Prefix commands, message listeners, moderation, anti-nuke, role tools, tickets, recruitment, giveaways, backups, and music integrations.
-4. Dashboard routes, authentication, and UI compatibility.
-5. Automated parity tests, migration/rollback runbook, and Railway staging validation.
+1. Wire PostgreSQL initialization and the lease lifecycle into the Discord process, including primary/standby handoff and graceful shutdown.
+2. Port recruitment CRUD, message archival, and all remaining persistence methods.
+3. Port slash-command registration and interaction handlers.
+4. Port prefix commands, message listeners, moderation, anti-nuke, role tools, tickets, recruitment workflows, giveaways, backups, and music integrations.
+5. Port dashboard routes, authentication, and UI compatibility.
+6. Add automated parity tests and a rollback/runbook, then validate on a separate staging bot and Railway service.
 
 A feature is not considered migrated until its behavior and permissions are tested against the Node.js implementation. Do not point a production Discord token at this incomplete branch.
 
