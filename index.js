@@ -274,14 +274,30 @@ function decorateComponentText(components, guild) {
 function embedToPlainText(embed) {
   const data = typeof embed?.toJSON === "function" ? embed.toJSON() : (embed || {});
   const parts = [];
-  if (data.title) parts.push("**" + String(data.title) + "**");
-  if (data.description) parts.push(String(data.description));
-  for (const field of data.fields || []) {
-    if (field.name) parts.push("**" + String(field.name) + "**");
-    if (field.value) parts.push(String(field.value));
+  const rule = "━━━━━━━━━━━━━━━━━━━━";
+  const author = String(data.author?.name || "").trim();
+  const title = String(data.title || "").trim();
+  if (author) parts.push("**" + author + "**");
+  if (title) parts.push("## " + title);
+  if (data.description) parts.push(String(data.description).trim());
+  const fields = Array.isArray(data.fields) ? data.fields : [];
+  if (fields.length) {
+    parts.push(rule);
+    for (const field of fields) {
+      const name = String(field?.name || "").trim();
+      const value = String(field?.value || "").trim();
+      if (!name && !value) continue;
+      parts.push((name ? "**" + name + "**\n" : "") + (value || "—"));
+    }
   }
-  if (data.footer?.text) parts.push(String(data.footer.text));
-  return parts.join("\n");
+  if (data.footer?.text || data.timestamp) {
+    parts.push(rule);
+    const footer = String(data.footer?.text || "").trim();
+    const time = data.timestamp ? "<t:" + Math.floor(new Date(data.timestamp).getTime() / 1000) + ":R>" : "";
+    parts.push([footer, time].filter(Boolean).join("  •  "));
+  }
+  const output = parts.filter(Boolean).join("\n\n");
+  return output.length > 1750 ? output.slice(0, 1735).trimEnd() + "\n… details shortened" : output;
 }
 
 function decorateBotPayload(payload, guild) {
@@ -293,11 +309,14 @@ function decorateBotPayload(payload, guild) {
     .replace(/redeem a code with \x60?\?redeem CODE\x60? to unlock anti-nuke protection/gi, "redeem a code with ?redeem CODE to enable anti-nuke")
     .replace(/This server doesn't have an active Elixe plan\./gi, "This server doesn't have an active Elixe plan.");
   if (Array.isArray(result.embeds) && result.embeds.length) {
-    const embedText = result.embeds.map(embedToPlainText).filter(Boolean).join("\n\n");
+    const embedText = result.embeds.map(embedToPlainText).filter(Boolean).join("\n\n━━━━━━━━━━━━━━━━━━━━\n\n");
     result.content = [result.content, embedText].filter(Boolean).join("\n\n");
     delete result.embeds;
   }
-  if (typeof result.content === "string") result.content = decorateText(result.content, guild, 2000);
+  if (typeof result.content === "string") {
+    if (result.content.length > 1950) result.content = result.content.slice(0, 1935).trimEnd() + "\n… message shortened";
+    result.content = decorateText(result.content, guild, 2000);
+  }
   if (Array.isArray(result.components)) result.components = decorateComponentText(result.components, guild);
   if (result.poll?.question?.text) {
     result.poll = { ...result.poll, question: { ...result.poll.question, text: decorateText(result.poll.question.text, guild, 300) } };
@@ -567,7 +586,15 @@ async function sendOptInDmall(guild, config, content) {
 }
 
 async function replyError(interaction, message) {
-  const payload = { content: message, ephemeral: true };
+  const cleanMessage = String(message || "Something went wrong.").trim();
+  const payload = {
+    content: "⚠️ **ACTION NOT COMPLETED**\n" +
+      "━━━━━━━━━━━━━━━━━━━━\n" +
+      cleanMessage + "\n\n" +
+      "-# Check the required permissions and try again.",
+    ephemeral: true,
+    allowedMentions: { parse: [] }
+  };
   if (interaction.deferred || interaction.replied) return interaction.editReply(payload);
   return interaction.reply(payload);
 }
