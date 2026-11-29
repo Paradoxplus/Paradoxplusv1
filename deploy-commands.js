@@ -482,7 +482,7 @@ const commands = [
       .addStringOption(o=>o.setName("channel_id").setDescription("Channel ID to export").setRequired(true))
       .addBooleanOption(o=>o.setName("deleted_only").setDescription("Only include messages that were deleted"))),
 
-].map(c => c.toJSON());
+].filter(command => ["strikes","remove-strike","strike","warn","warnings","clear-warnings","lock","unlock","slowmode","nickname","role-add","role-remove","modstats","unban","voice-mute","voice-unmute","disconnect","kick","ban","timeout","untimeout","purge","modlog","case","case-reason","note","notes","clear-notes","softban","purge-user","purge-bots","purge-links","purge-invites","purge-attachments","purge-embeds","purge-mentions","purge-stickers","purge-contains","hide","show","voice-deafen","voice-undeafen","move-member","nick-reset","banlist","slowmode-off","unwarn","clear-reactions","set-topic","contentguard","bot","owner","antinuke","recovery"].includes(command.name)).map(c => c.toJSON());
 
 const token = process.env.DISCORD_TOKEN;
 const clientId = process.env.CLIENT_ID;
