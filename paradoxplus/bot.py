@@ -29,7 +29,7 @@ class ParadoxPlusBot(commands.Bot):
         self.owner_id = owner_id
         self.database: dict[str, Any] = {"guilds": {}}
         self._save_lock = asyncio.Lock()
-        super().__init__(command_prefix=self._prefix_for, intents=INTENTS, help_command=None)
+        super().__init__(command_prefix=self._prefix_for, intents=INTENTS, help_command=None, owner_id=owner_id)
 
     async def _prefix_for(self, bot: commands.Bot, message: discord.Message) -> str:
         if message.guild:
@@ -72,7 +72,10 @@ class ParadoxPlusBot(commands.Bot):
             await self._write_local_cache()
 
     async def setup_hook(self) -> None:
-        log.info("Python Discord client setup complete; legacy command parity is not yet complete.")
+        await self.load_extension("paradoxplus.cogs.recruitment")
+        synced = await self.tree.sync()
+        log.info("Synced %s application command(s).", len(synced))
+        log.info("Python Discord client setup complete; remaining legacy command parity is in progress.")
 
     async def on_ready(self) -> None:
         log.info("Connected as %s (%s)", self.user, self.user.id if self.user else "unknown")
