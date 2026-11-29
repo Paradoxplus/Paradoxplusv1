@@ -66,7 +66,7 @@ const entitlementCache=new Map();
 export async function getGuildEntitlement(guildId){
  if(!pool)throw new Error("Elixe storage is not initialized.");
  const id=String(guildId||"");
- if(!/^\\d{17,20}$/.test(id))throw new Error("Invalid Discord server ID.");
+ if(!/^\d{17,20}$/.test(id))throw new Error("Invalid Discord server ID.");
  const cached=entitlementCache.get(id);
  if(cached&&cached.expiresAt>Date.now())return {...cached.value};
  const {rows}=await pool.query("SELECT plan_key,period_end FROM elixe_subscriptions WHERE guild_id=$1 AND status='active' AND (period_end IS NULL OR period_end>NOW()) ORDER BY created_at DESC,id DESC LIMIT 1",[id]);
