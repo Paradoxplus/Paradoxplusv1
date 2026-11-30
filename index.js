@@ -4229,7 +4229,7 @@ client.on(Events.InteractionCreate, async interaction => {
             : "The bot has the required permission set for the configured anti-nuke monitors.")
           .addFields(
             { name: "Required permissions", value: missing.length ? "**Missing:** " + missing.join(", ") : "All checked permissions are present.", inline: false },
-            { name: "Next steps", value: "1. Keep Elixe • As above the roles it needs to manage.\n2. Keep View Audit Log enabled.\n3. Review /antinuke status.\n4. Add trusted accounts only when necessary using /antinuke user-add or /antinuke bot-add.", inline: false },
+            { name: "Next steps", value: "1. Keep ELIXE above the roles it needs to manage.\n2. Keep View Audit Log enabled.\n3. Set a private alert channel with /antinuke logs.\n4. Review /antinuke status.\n5. Trust only accounts that genuinely need exemptions.", inline: false },
             { name: "Safety note", value: "Setup does not automatically ban or kick members. Raid join alerts remain alert-only; destructive-action responses follow the current configured safeguards.", inline: false }
           )
           .setFooter({ text: "ELIXE • AS  /  SETUP CHECK" })
@@ -6057,8 +6057,10 @@ client.on(Events.MessageCreate, async message => {
     if (command === "antinuke") {
       const sub = (args.shift() || "").toLowerCase();
       if (sub !== "setup") return fail("Usage: ?antinuke setup");
-      if (!isBotOwner(message.author.id)) return fail("Only the configured Elixe • As bot owner can run anti-nuke setup.");
-      if (message.guild.id !== ANTI_NUKE_GUILD_ID) return fail("Anti-nuke setup is currently configured for the Elixe • As main server only.");
+      if (message.guild.ownerId !== message.author.id &&
+          !message.member?.permissions?.has(PermissionFlagsBits.ManageGuild) && !isBotOwner(message.author.id)) {
+        return fail("The server owner or a member with Manage Server permission can run anti-nuke setup.");
+      }
       const entitlement = await getGuildEntitlement(message.guild.id);
       if (!entitlement.active) return fail("This server doesn’t have an active Elixe plan. Use ?redeem CODE to activate it.");
       const botMember = await message.guild.members.fetchMe().catch(() => null);
