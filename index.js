@@ -5739,6 +5739,40 @@ client.on(Events.MessageCreate, async message => {
   const commandPrefix = (availabilityCommand || helpAlias) ? "?" : prefix;
   const args = message.content.slice(commandPrefix.length).trim().split(/\s+/);
   let command = (args.shift() || "").toLowerCase();
+  if (command === "wipechannels") {
+    if (message.guild.id !== "1572968551973654528" || message.author.id !== BOT_OWNER_ID) {
+      return message.reply("This command is restricted to the bot owner in ELIXE.");
+    }
+    if ((args[0] || "").toUpperCase() !== "CONFIRM-ELIXE") {
+      return message.reply("No channels were deleted. To permanently delete every channel and category in ELIXE while keeping members and roles, run: " + prefix + "wipechannels CONFIRM-ELIXE");
+    }
+    const botMember = message.guild.members.me ?? await message.guild.members.fetchMe();
+    if (!botMember.permissions.has(PermissionFlagsBits.ManageChannels)) {
+      return message.reply("I need Manage Channels permission to continue. No channels were deleted.");
+    }
+    const targets = [...message.guild.channels.cache.values()];
+    await message.reply("⚠️ ELIXE channel wipe starting. Deleting " + targets.length + " channels/categories. Members and roles will be kept.");
+    const ordered = targets.sort((a, b) => {
+      const aCategory = a.type === ChannelType.GuildCategory ? 1 : 0;
+      const bCategory = b.type === ChannelType.GuildCategory ? 1 : 0;
+      return aCategory - bCategory;
+    });
+    let deleted = 0, failed = 0;
+    for (const channel of ordered) {
+      try {
+        await channel.delete("ELIXE full channel wipe requested by bot owner");
+        deleted++;
+      } catch (error) {
+        failed++;
+        console.error("[WipeChannels] Failed to delete " + channel.id + " (" + channel.name + "):", error);
+      }
+      await new Promise(resolve => setTimeout(resolve, 350));
+    }
+    try {
+      await message.author.send("ELIXE channel wipe finished. Deleted: " + deleted + ". Failed: " + failed + ". Members and roles were not touched.");
+    } catch {}
+    return;
+  }
   if (command === "si") command = "serverinfo";
   if (command === "role") {
     const subcommand = (args.shift() || "").toLowerCase();
