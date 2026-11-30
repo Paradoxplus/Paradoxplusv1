@@ -495,6 +495,7 @@ function getGuildConfig(guildId) {
   if (!Array.isArray(config.giveaways)) config.giveaways = [];
   if (!config.selfRolePanel || typeof config.selfRolePanel !== "object") config.selfRolePanel = null;
   if (!config.afkUsers || typeof config.afkUsers !== "object" || Array.isArray(config.afkUsers)) config.afkUsers = {};
+  if (typeof config.afkVoiceChannelId !== "string") config.afkVoiceChannelId = null;
   if (!Number.isInteger(config.recruitCount) || config.recruitCount < 0) config.recruitCount = 0;
   if (!Array.isArray(config.inactiveAppeals)) config.inactiveAppeals = [];
   if (typeof config.recoveryReviewChannelId !== "string") config.recoveryReviewChannelId = null;
@@ -2314,18 +2315,21 @@ client.on(Events.GuildMemberRemove, member => {
 
 const OWNER_VOICE_GUILD_ID = "1572968551973654528";
 const OWNER_VOICE_CHANNEL_ID = "1572968554209476712";
-let ownerVoiceRetryTimer = null;
-let ownerVoiceConnecting = false;
+const afkVoiceRetryTimers = new Map();
+const afkVoiceConnectingGuilds = new Set();
 
-async function connectOwnerVoice(readyClient) {
-  if (!OWNER_VOICE_CHANNEL_ID) return;
-  if (ownerVoiceConnecting) return;
-  ownerVoiceConnecting = true;
+async function connectAfkVoice(guild, channelId) {
+  if (!guild || !channelId || afkVoiceConnectingGuilds.has(guild.id)) return;
+  afkVoiceConnectingGuilds.add(guild.id);
   try {
-    const guild = await readyClient.guilds.fetch(OWNER_VOICE_GUILD_ID);
-    const channel = await guild.channels.fetch(OWNER_VOICE_CHANNEL_ID);
-    if (!channel || ![ChannelType.GuildVoice, ChannelType.GuildStageVoice].includes(channel.type)) {
-      throw new Error("Configured owner voice channel was not found or is not a voice channel.");
+    const channel = await guild.channels.fetch(channelId).catch(() => null);
+    if (!channel || channel.type !== ChannelType.GuildVoice) {
+      throw new Error("Configured AFK voice channel was not found or is not a standard voice channel.");
+    }
+    const botMember = guild.members.me ?? await guild.members.fetchMe();
+    const permissions = channel.permissionsFor(botMember);
+    if (!permissions?.has([PermissionFlagsBits.ViewChannel, PermissionFlagsBits.Connect])) {
+      throw new Error("ELIXE needs View Channel and Connect permissions in " + channel.name + ".");
     }
     const existing = getVoiceConnection(guild.id);
     if (existing && existing.state.status !== VoiceConnectionStatus.Destroyed) {
@@ -2337,7 +2341,7 @@ async function connectOwnerVoice(readyClient) {
       guildId: guild.id,
       adapterCreator: guild.voiceAdapterCreator,
       selfDeaf: true,
-      selfMute: false
+      selfMute: true
     });
     connection.on(VoiceConnectionStatus.Disconnected, async () => {
       try {
@@ -2347,395 +2351,34 @@ async function connectOwnerVoice(readyClient) {
         ]);
       } catch {
         connection.destroy();
-        if (ownerVoiceRetryTimer) clearTimeout(ownerVoiceRetryTimer);
-        ownerVoiceRetryTimer = setTimeout(() => {
-          ownerVoiceRetryTimer = null;
-          void connectOwnerVoice(readyClient);
-        }, 5000);
+        const oldTimer = afkVoiceRetryTimers.get(guild.id);
+        if (oldTimer) clearTimeout(oldTimer);
+        afkVoiceRetryTimers.set(guild.id, setTimeout(() => {
+          afkVoiceRetryTimers.delete(guild.id);
+          void connectAfkVoice(guild, channel.id);
+        }, 5000));
       }
     });
-    connection.on("error", error => console.error("Owner VC connection error:", error));
-    console.log("Joined owner voice channel: " + channel.name);
+    connection.on("error", error => console.error("[AFK VC] Connection error in " + guild.id + ":", error));
+    console.log("[AFK VC] Joined " + channel.name + " in " + guild.name + " (" + guild.id + ").");
   } catch (error) {
-    console.error("Could not join owner voice channel:", error);
-    if (ownerVoiceRetryTimer) clearTimeout(ownerVoiceRetryTimer);
-    ownerVoiceRetryTimer = setTimeout(() => {
-      ownerVoiceRetryTimer = null;
-      void connectOwnerVoice(readyClient);
-    }, 15000);
+    console.error("[AFK VC] Could not join configured channel in " + guild.id + ":", error);
+    const oldTimer = afkVoiceRetryTimers.get(guild.id);
+    if (oldTimer) clearTimeout(oldTimer);
+    afkVoiceRetryTimers.set(guild.id, setTimeout(() => {
+      afkVoiceRetryTimers.delete(guild.id);
+      void connectAfkVoice(guild, channelId);
+    }, 15000));
   } finally {
-    ownerVoiceConnecting = false;
+    afkVoiceConnectingGuilds.delete(guild.id);
   }
 }
 
-const STICKER_BACKUP_ROOT = path.join(DATA_DIR, "sticker-backups");
-
-function stickerFileExtension(sticker) {
-  const format = String(sticker.format);
-  if (format === "1" || format.toLowerCase() === "png") return "png";
-  if (format === "2" || format.toLowerCase() === "apng") return "apng";
-  if (format === "3" || format.toLowerCase() === "lottie") return "json";
-  if (format === "4" || format.toLowerCase() === "gif") return "gif";
-  return "bin";
-}
-
-async function backupGuildStickers(guild, reason = "scheduled") {
-  if (!guild) return 0;
-  const stickers = await guild.stickers.fetch();
-  const backupDir = path.join(STICKER_BACKUP_ROOT, guild.id);
-  await fs.mkdir(backupDir, { recursive: true });
-  const records = [];
-  for (const sticker of stickers.values()) {
-    try {
-      const extension = stickerFileExtension(sticker);
-      const filePath = path.join(backupDir, sticker.id + "." + extension);
-      const response = await fetch(sticker.url);
-      if (!response.ok) throw new Error("CDN returned HTTP " + response.status);
-      const bytes = Buffer.from(await response.arrayBuffer());
-      await fs.writeFile(filePath, bytes);
-      records.push({
-        id: sticker.id, name: sticker.name, description: sticker.description ?? null,
-        tags: sticker.tags || "✨", format: sticker.format, available: sticker.available,
-        file: sticker.id + "." + extension, backedUpAt: new Date().toISOString()
-      });
-    } catch (error) {
-      console.error("[StickerBackup] Could not back up sticker:", sticker.id, error);
-      await notifyAntiNukeOwner(guild, "Could not back up sticker " + sticker.name + " (" + sticker.id + "). " + String(error?.message || error).slice(0, 200));
-    }
-  }
-  const manifestPath = path.join(backupDir, "manifest.json");
-  const tempPath = manifestPath + ".tmp";
-  await fs.writeFile(tempPath, JSON.stringify({
-    schemaVersion: 1, guildId: guild.id, reason, backedUpAt: new Date().toISOString(), stickers: records
-  }, null, 2), "utf8");
-  await fs.rename(tempPath, manifestPath);
-  console.log("[StickerBackup] Saved " + records.length + " sticker asset(s) for " + guild.name + ".");
-  return records.length;
-}
-
-const EMOJI_BACKUP_ALERT_COOLDOWN_MS = 6 * 60 * 60 * 1000;
-
-async function backupGuildEmojis(guild, reason = "scheduled") {
-  if (!guild) return 0;
-  const emojis = await guild.emojis.fetch();
-  const backupDir = path.join(DATA_DIR, "emoji-backups", guild.id);
-  await fs.mkdir(backupDir, { recursive: true });
-  const alertStatePath = path.join(backupDir, "alert-state.json");
-  const records = [];
-  const failedEmojis = [];
-  let alertState = { lastAlertAt: 0 };
-  try {
-    alertState = JSON.parse(await fs.readFile(alertStatePath, "utf8"));
-    if (!Number.isFinite(alertState.lastAlertAt)) alertState = { lastAlertAt: 0 };
-  } catch {
-    // A missing state file means no alert has been sent yet.
-  }
-
-  for (const emoji of emojis.values()) {
-    try {
-      const preferredExtension = emoji.animated ? "gif" : "png";
-      const candidates = [
-        { extension: preferredExtension, url: emoji.imageURL({ extension: preferredExtension, forceStatic: false }).split("?")[0] + "?size=4096" },
-        { extension: preferredExtension, url: "https://cdn.discordapp.com/emojis/" + emoji.id + "." + preferredExtension + "?size=4096" }
-      ];
-      if (emoji.animated) {
-        candidates.push({
-          extension: "png",
-          url: emoji.imageURL({ extension: "png", forceStatic: true }).split("?")[0] + "?size=4096"
-        });
-      }
-      let imageBuffer = null;
-      let savedExtension = preferredExtension;
-      let lastError = null;
-      for (const candidate of candidates) {
-        for (let attempt = 1; attempt <= 2; attempt++) {
-          try {
-            const response = await fetch(candidate.url, {
-              headers: { Accept: candidate.extension === "gif" ? "image/gif, */*" : "image/png, */*" },
-              signal: AbortSignal.timeout(15000)
-            });
-            if (!response.ok) throw new Error("CDN returned HTTP " + response.status);
-            const contentType = response.headers.get("content-type") || "";
-            if (!contentType.toLowerCase().startsWith("image/")) {
-              throw new Error("CDN returned non-image content type: " + (contentType || "unknown"));
-            }
-            const data = Buffer.from(await response.arrayBuffer());
-            if (!data.length) throw new Error("CDN returned an empty image");
-            imageBuffer = data;
-            savedExtension = candidate.extension;
-            break;
-          } catch (error) {
-            lastError = error;
-            if (attempt < 2) await new Promise(resolve => setTimeout(resolve, 500 * attempt));
-          }
-        }
-        if (imageBuffer) break;
-      }
-      if (!imageBuffer) throw lastError || new Error("All CDN download attempts failed");
-      const fileName = emoji.id + "." + savedExtension;
-      await fs.writeFile(path.join(backupDir, fileName), imageBuffer);
-      records.push({
-        id: emoji.id, name: emoji.name, animated: emoji.animated,
-        roles: [...emoji.roles.cache.keys()], file: fileName,
-        backedUpAt: new Date().toISOString()
-      });
-    } catch (error) {
-      console.warn("[EmojiBackup] Skipped emoji that the CDN would not serve:", emoji.id, String(error?.message || error).slice(0, 160));
-      failedEmojis.push({
-        id: emoji.id,
-        name: emoji.name || emoji.id,
-        error: String(error?.message || error).slice(0, 160)
-      });
-    }
-  }
-
-  if (failedEmojis.length && Date.now() - alertState.lastAlertAt >= EMOJI_BACKUP_ALERT_COOLDOWN_MS) {
-    alertState.lastAlertAt = Date.now();
-    alertState.failedEmojiIds = failedEmojis.map(item => item.id);
-    const tempStatePath = alertStatePath + ".tmp";
-    await fs.writeFile(tempStatePath, JSON.stringify(alertState, null, 2), "utf8");
-    await fs.rename(tempStatePath, alertStatePath);
-    const summary = failedEmojis.slice(0, 10).map(item =>
-      item.name + " (" + item.id + "): " + item.error
-    ).join("\n");
-    const remaining = failedEmojis.length - 10;
-    await notifyAntiNukeOwner(
-      guild,
-      "Emoji backup failed for " + failedEmojis.length + " emoji(s). " +
-      "I'll suppress further emoji-backup failure DMs for 6 hours.\n" +
-      summary + (remaining > 0 ? "\n…and " + remaining + " more." : "")
-    );
-  } else if (failedEmojis.length) {
-    console.warn("[EmojiBackup] Suppressed failure DM; persistent 6-hour cooldown is active for " + failedEmojis.length + " emoji(s).");
-  }
-
-  const manifestPath = path.join(backupDir, "manifest.json");
-  const tempPath = manifestPath + ".tmp";
-  await fs.writeFile(tempPath, JSON.stringify({
-    schemaVersion: 1, guildId: guild.id, reason,
-    backedUpAt: new Date().toISOString(), emojis: records
-  }, null, 2), "utf8");
-  await fs.rename(tempPath, manifestPath);
-  console.log("[EmojiBackup] Saved " + records.length + " custom emoji asset(s) for " + guild.name + ".");
-  return records.length;
-}
-
-async function restoreDeletedGuildEmoji(emoji) {
-  const guild = emoji.guild;
+async function connectOwnerVoice(readyClient) {
+  const guild = await readyClient.guilds.fetch(OWNER_VOICE_GUILD_ID).catch(() => null);
   if (!guild) return;
-  let entry = null;
-  try {
-    const logs = await guild.fetchAuditLogs({ type: AuditLogEvent.EmojiDelete, limit: 10 });
-    entry = [...logs.entries.values()].find(item =>
-      item.target?.id === emoji.id &&
-      Date.now() - item.createdTimestamp >= 0 &&
-      Date.now() - item.createdTimestamp <= 20000
-    ) || null;
-  } catch (error) {
-    console.error("[EmojiBackup] Emoji-delete audit lookup failed:", error);
-    await notifyAntiNukeOwner(guild, "Custom emoji deletion detected for " + (emoji.name || emoji.id) + ", but audit-log lookup failed. Automatic restoration was paused.");
-    return;
-  }
-  const executorId = entry?.executorId ?? null;
-  if (!executorId) {
-    await notifyAntiNukeOwner(guild, "Custom emoji " + (emoji.name || emoji.id) + " was deleted, but its executor could not be identified. Review the audit log.");
-    return;
-  }
-  if (isAntiNukeTrustedActor(guild, executorId)) return;
-  const backupDir = path.join(DATA_DIR, "emoji-backups", guild.id);
-  let manifest;
-  try {
-    manifest = JSON.parse(await fs.readFile(path.join(backupDir, "manifest.json"), "utf8"));
-  } catch (error) {
-    await notifyAntiNukeOwner(guild, "Unauthorized deletion of custom emoji " + (emoji.name || emoji.id) + " by <@" + executorId + "> was detected, but no readable emoji backup exists.");
-    await punishAntiNukeExecutor(guild, executorId, "deleting custom emoji " + (emoji.name || emoji.id));
-    return;
-  }
-  const saved = manifest.emojis?.find(item => item.id === emoji.id);
-  if (!saved?.file) {
-    await notifyAntiNukeOwner(guild, "Unauthorized deletion of custom emoji " + (emoji.name || emoji.id) + " by <@" + executorId + "> was detected, but it was not present in the latest backup.");
-    await punishAntiNukeExecutor(guild, executorId, "deleting custom emoji " + (emoji.name || emoji.id));
-    return;
-  }
-  try {
-    const file = await fs.readFile(path.join(backupDir, path.basename(saved.file)));
-    const restored = await guild.emojis.create({
-      attachment: file,
-      name: String(saved.name || emoji.name || "restored_emoji").slice(0, 32),
-      reason: "Elixe • As anti-nuke: restore unauthorized deleted custom emoji"
-    });
-    if (saved.roles?.length) {
-      const validRoles = saved.roles.filter(roleId => guild.roles.cache.has(roleId));
-      if (validRoles.length) await restored.roles.set(validRoles, "Restore saved custom emoji role restrictions").catch(error =>
-        console.error("[EmojiBackup] Could not restore emoji role restrictions:", error));
-    }
-    await notifyAntiNukeOwner(guild, "Restored custom emoji " + (saved.name || emoji.name) + " as " + restored.id + ". Original animation: " + (saved.animated ? "GIF" : "static") + ". Deleter: <@" + executorId + ">.");
-    await punishAntiNukeExecutor(guild, executorId, "deleting custom emoji " + (saved.name || emoji.name));
-  } catch (error) {
-    console.error("[EmojiBackup] Emoji restoration failed:", error);
-    await notifyAntiNukeOwner(guild, "Detected unauthorized deletion of custom emoji " + (saved.name || emoji.name) + " by <@" + executorId + ">, but restoration failed: " + String(error?.message || error).slice(0, 250));
-    await punishAntiNukeExecutor(guild, executorId, "deleting custom emoji " + (saved.name || emoji.name));
-  }
-}
-
-registerAntiNukeEvent(Events.GuildEmojiCreate, "Emoji backup on create", async emoji => {
-  if (emoji.guild) await backupGuildEmojis(emoji.guild, "emoji-created");
-});
-registerAntiNukeEvent(Events.GuildEmojiUpdate, "Emoji backup on update", async (_oldEmoji, newEmoji) => {
-  if (newEmoji.guild) await backupGuildEmojis(newEmoji.guild, "emoji-updated");
-});
-registerAntiNukeEvent(Events.GuildEmojiDelete, "Emoji deletion recovery", async emoji => {
-  await restoreDeletedGuildEmoji(emoji);
-});
-
-async function restoreDeletedGuildSticker(sticker) {
-  const guild = sticker.guild;
-  if (!guild) return;
-  let entry = null;
-  try {
-    const logs = await guild.fetchAuditLogs({ type: AuditLogEvent.StickerDelete, limit: 10 });
-    entry = [...logs.entries.values()].find(item =>
-      item.target?.id === sticker.id &&
-      Date.now() - item.createdTimestamp >= 0 &&
-      Date.now() - item.createdTimestamp <= 20000
-    ) || null;
-  } catch (error) {
-    console.error("[StickerBackup] Sticker-delete audit lookup failed:", error);
-    await notifyAntiNukeOwner(guild, "Sticker deletion detected for " + sticker.name + ", but audit-log lookup failed. Automatic restoration was paused to avoid overriding a legitimate owner action.");
-    return;
-  }
-  const executorId = entry?.executorId ?? null;
-  if (!executorId) {
-    await notifyAntiNukeOwner(guild, "Sticker " + sticker.name + " was deleted, but its executor could not be identified. Automatic restoration was paused; review the audit log.");
-    return;
-  }
-  if (isAntiNukeTrustedActor(guild, executorId)) return;
-
-  const backupDir = path.join(STICKER_BACKUP_ROOT, guild.id);
-  let manifest;
-  try {
-    manifest = JSON.parse(await fs.readFile(path.join(backupDir, "manifest.json"), "utf8"));
-  } catch (error) {
-    await notifyAntiNukeOwner(guild, "Unauthorized deletion of sticker " + sticker.name + " by <@" + executorId + "> was detected, but no readable sticker manifest exists. Cannot restore it.");
-    await punishAntiNukeExecutor(guild, executorId, "deleting sticker " + sticker.name);
-    return;
-  }
-  const saved = manifest.stickers?.find(item => item.id === sticker.id);
-  if (!saved?.file) {
-    await notifyAntiNukeOwner(guild, "Unauthorized deletion of sticker " + sticker.name + " by <@" + executorId + "> was detected, but that sticker was not in the latest backup.");
-    await punishAntiNukeExecutor(guild, executorId, "deleting sticker " + sticker.name);
-    return;
-  }
-  try {
-    const filePath = path.join(backupDir, path.basename(saved.file));
-    const file = await fs.readFile(filePath);
-    const restored = await guild.stickers.create({
-      file: { attachment: file, name: saved.file },
-      name: String(saved.name || sticker.name).slice(0, 30),
-      description: saved.description || undefined,
-      tags: String(saved.tags || "✨").slice(0, 200),
-      reason: "Elixe • As anti-nuke: restore unauthorized deleted sticker"
-    });
-    await notifyAntiNukeOwner(guild, "Restored deleted sticker " + saved.name + " as " + restored.id + ". Deleter: <@" + executorId + ">.");
-    await punishAntiNukeExecutor(guild, executorId, "deleting sticker " + saved.name);
-  } catch (error) {
-    console.error("[StickerBackup] Sticker restoration failed:", error);
-    await notifyAntiNukeOwner(guild, "Detected unauthorized deletion of sticker " + saved.name + " by <@" + executorId + ">, but restoration failed: " + String(error?.message || error).slice(0, 250));
-    await punishAntiNukeExecutor(guild, executorId, "deleting sticker " + saved.name);
-  }
-}
-
-registerAntiNukeEvent(Events.GuildStickerCreate, "Sticker backup on create", async sticker => {
-  if (sticker.guild) await backupGuildStickers(sticker.guild, "sticker-created");
-});
-registerAntiNukeEvent(Events.GuildStickerUpdate, "Sticker backup on update", async (_oldSticker, newSticker) => {
-  if (newSticker.guild) await backupGuildStickers(newSticker.guild, "sticker-updated");
-});
-registerAntiNukeEvent(Events.GuildStickerDelete, "Sticker deletion recovery", async sticker => {
-  await restoreDeletedGuildSticker(sticker);
-});
-
-async function createGuildChannelBackup(guild, reason = "hourly") {
-  const entitlement = await getGuildEntitlement(guild.id);
-  if (!entitlement.active) return 0;
-  const channels = await guild.channels.fetch();
-  await backupGuildStickers(guild, reason).catch(error => {
-      console.error("[StickerBackup] Scheduled sticker backup failed:", error);
-      void notifyAntiNukeOwner(guild, "Sticker backup failed: " + String(error?.message || error).slice(0, 250));
-    });
-  await backupGuildEmojis(guild, reason).catch(error => {
-    console.error("[EmojiBackup] Scheduled emoji backup failed:", error);
-    void notifyAntiNukeOwner(guild, "Custom emoji/GIF backup failed: " + String(error?.message || error).slice(0, 250));
-  });
-  const snapshot = {
-    schemaVersion: 1,
-    guildId: guild.id,
-    guildName: guild.name,
-    createdAt: new Date().toISOString(),
-    reason,
-    channels: [...channels.values()].filter(channel => channel && typeof channel.id === "string").map(channel => ({
-      id: channel.id,
-      name: channel.name,
-      type: channel.type,
-      parentId: channel.parentId ?? null,
-      position: channel.position ?? 0,
-      topic: channel.topic ?? null,
-      nsfw: channel.nsfw ?? false,
-      rateLimitPerUser: channel.rateLimitPerUser ?? 0,
-      bitrate: channel.bitrate ?? null,
-      userLimit: channel.userLimit ?? null,
-      rtcRegion: channel.rtcRegion ?? null,
-      videoQualityMode: channel.videoQualityMode ?? null,
-      defaultAutoArchiveDuration: channel.defaultAutoArchiveDuration ?? null,
-      defaultThreadRateLimitPerUser: channel.defaultThreadRateLimitPerUser ?? null,
-      permissionOverwrites: channel.permissionOverwrites?.cache?.filter(overwrite => overwrite && typeof overwrite.id === "string").map(overwrite => ({
-        id: overwrite.id,
-        type: overwrite.type,
-        allow: overwrite.allow.bitfield.toString(),
-        deny: overwrite.deny.bitfield.toString()
-      })) ?? []
-    }))
-  };
-
-  const backupDir = path.join(DATA_DIR, "channel-backups", guild.id);
-  await fs.mkdir(backupDir, { recursive: true });
-  // Keep user-provided reasons in the snapshot, but never let them alter the filesystem path.
-  const safeReason = String(reason).toLowerCase().replace(/[^a-z0-9_-]+/g, "-").replace(/^-+|-+$/g, "").slice(0, 80) || "backup";
-  const filename = `${Date.now()}-${safeReason}.json`;
-  const finalPath = path.join(backupDir, filename);
-  const tempPath = `${finalPath}.tmp`;
-  await fs.writeFile(tempPath, JSON.stringify(snapshot), "utf8");
-  await fs.rename(tempPath, finalPath);
-
-  // Permanent retention: do not automatically delete older hourly snapshots.
-  // Keep this directory on the persistent /app/data volume and monitor its storage usage.
-  const files = (await fs.readdir(backupDir)).filter(file => file.endsWith(".json"));
-  console.log(`[ChannelBackup] Saved ${snapshot.channels.length} channels for ${guild.name} (${reason}); ${files.length} retained snapshots.`);
-  return snapshot.channels.length;
-}
-
-let channelBackupInterval = null;
-let channelBackupRunning = false;
-
-async function runHourlyChannelBackups(clientInstance, reason = "hourly") {
-  if (channelBackupRunning) return;
-  channelBackupRunning = true;
-  try {
-    for (const guild of clientInstance.guilds.cache.values()) {
-      await createGuildChannelBackup(guild, reason)
-        .catch(error => console.error(`[ChannelBackup] Failed for ${guild.id}:`, error));
-    }
-  } finally {
-    channelBackupRunning = false;
-  }
-}
-
-function startHourlyChannelBackups(clientInstance) {
-  if (channelBackupInterval) clearInterval(channelBackupInterval);
-  void runHourlyChannelBackups(clientInstance, "startup");
-  channelBackupInterval = setInterval(() => {
-    void runHourlyChannelBackups(clientInstance, "hourly");
-  }, 60 * 60 * 1000);
+  const configuredChannelId = getGuildConfig(guild.id).afkVoiceChannelId || OWNER_VOICE_CHANNEL_ID;
+  await connectAfkVoice(guild, configuredChannelId);
 }
 
 client.once("clientReady", async readyClient => {
@@ -2805,6 +2448,14 @@ client.once("clientReady", async readyClient => {
   startModrinthTextureDropper();
   console.log("[MessageArchive] Permanent retention enabled; archived messages are not automatically deleted.");
   void connectOwnerVoice(readyClient);
+  for (const guild of readyClient.guilds.cache.values()) {
+    const configuredVoiceId = getGuildConfig(guild.id).afkVoiceChannelId;
+    if (configuredVoiceId && guild.id !== OWNER_VOICE_GUILD_ID) {
+      void getGuildEntitlement(guild.id).then(entitlement => {
+        if (entitlement.active) return connectAfkVoice(guild, configuredVoiceId);
+      }).catch(error => console.error("[AFK VC] Startup restore failed for " + guild.id + ":", error));
+    }
+  }
 });
 
 
@@ -3356,6 +3007,37 @@ client.on(Events.InteractionCreate, async interaction => {
     } catch (error) {
       console.error("[Emoji fetch] Failed:", error);
       return interaction.editReply("Couldn't fetch the server emojis. Check the bot's permissions and try again.");
+    }
+  }
+  if (interaction.isChatInputCommand() && interaction.commandName === "afk") {
+    if (!interaction.inGuild()) return interaction.reply({ content: "Use this command inside a server.", ephemeral: true });
+    const allowed = interaction.memberPermissions?.has(PermissionFlagsBits.Administrator)
+      || interaction.memberPermissions?.has(PermissionFlagsBits.ManageGuild);
+    if (!allowed) return interaction.reply({ content: "You need Manage Server to configure ELIXE's AFK voice channel.", ephemeral: true });
+    const action = interaction.options.getSubcommand();
+    const config = getGuildConfig(interaction.guildId);
+    if (action === "vc") {
+      const channel = interaction.options.getChannel("channel", true);
+      if (channel.type !== ChannelType.GuildVoice) return interaction.reply({ content: "Choose a standard voice channel, not a text or stage channel.", ephemeral: true });
+      config.afkVoiceChannelId = channel.id;
+      await saveDatabase();
+      await interaction.deferReply({ ephemeral: true });
+      await connectAfkVoice(interaction.guild, channel.id);
+      const connection = getVoiceConnection(interaction.guildId);
+      if (connection?.joinConfig.channelId === channel.id) {
+        return interaction.editReply("🎧 ELIXE joined **" + channel.name + "** and will stay there. It will reconnect if disconnected.");
+      }
+      return interaction.editReply("Saved **" + channel.name + "** as the AFK voice channel, but I couldn't join yet. Check that I have View Channel and Connect permissions; I'll retry automatically.");
+    }
+    if (action === "leave") {
+      config.afkVoiceChannelId = null;
+      await saveDatabase();
+      const connection = getVoiceConnection(interaction.guildId);
+      if (connection) connection.destroy();
+      const timer = afkVoiceRetryTimers.get(interaction.guildId);
+      if (timer) clearTimeout(timer);
+      afkVoiceRetryTimers.delete(interaction.guildId);
+      return interaction.reply({ content: "ELIXE's AFK voice channel is cleared and I've left voice.", ephemeral: true });
     }
   }
   if (interaction.inGuild()) {
