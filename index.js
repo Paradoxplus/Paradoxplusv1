@@ -999,7 +999,7 @@ async function restoreDeletedChannelFromBackup(channel) {
   if (!guild || guild.id !== ANTI_NUKE_GUILD_ID) return false;
   const backupDir = path.join(DATA_DIR, "channel-backups", guild.id);
   const files = (await fs.readdir(backupDir).catch(() => []))
-    .filter(file => /^\\d+-[a-z0-9_-]+\\.json$/i.test(file)).sort().reverse();
+    .filter(file => /^\d+-[a-z0-9_-]+\.json$/i.test(file)).sort().reverse();
   for (const filename of files) {
     let snapshot;
     try { snapshot = JSON.parse(await fs.readFile(path.join(backupDir, filename), "utf8")); }
