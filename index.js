@@ -1232,7 +1232,20 @@ async function inspectRolePermissionEscalation(oldRole, newRole) {
   const executorId = entry?.executorId ?? null;
   if (isAntiNukeTrustedActor(guild, executorId)) return;
   if (!executorId) {
-    await notifyAntiNukeOwner(guild, "A role gained dangerous permissions, but its executor could not be identified. No automatic rollback was attempted to avoid undoing a legitimate owner change. Role: " + newRole.name + " (" + newRole.id + "). Review the audit log immediately.");
+    // Fail closed when attribution is unavailable: remove only the newly granted
+    // dangerous bits, preserving unrelated permissions and concurrent role edits.
+    const dangerousMask = newlyGranted.reduce((mask, permission) => mask | permission, 0n);
+    try {
+      await newRole.setPermissions(
+        newRole.permissions.bitfield & ~dangerousMask,
+        "Elixe anti-nuke: remove newly granted dangerous permissions when actor attribution is unavailable"
+      );
+      console.warn("[ANTI-NUKE] Removed unattributed dangerous permission escalation:", newRole.id);
+      await notifyAntiNukeOwner(guild, "A role gained dangerous permissions, but Discord did not identify the actor. Elixe removed only the newly granted dangerous permissions as a precaution. Role: " + newRole.name + " (" + newRole.id + "). If this was a legitimate change, review and reapply it after checking account security.");
+    } catch (error) {
+      console.error("[ANTI-NUKE] Could not contain unattributed role permission escalation:", error);
+      await notifyAntiNukeOwner(guild, "A role gained dangerous permissions and actor attribution was unavailable. Elixe could not remove the newly granted permissions. Role: " + newRole.name + " (" + newRole.id + "). Move Elixe above this role and review immediately.");
+    }
     return;
   }
   try {
@@ -1250,7 +1263,18 @@ registerAntiNukeEvent(Events.GuildRoleCreate, "Dangerous role creation", async r
   const entry = await findRecentAuditExecutor(role.guild, AuditLogEvent.RoleCreate, role.id);
   const executorId = entry?.executorId ?? null;
   if (!executorId) {
-    await notifyAntiNukeOwner(role.guild, "A dangerous-permission role was created, but its executor could not be identified. No automatic deletion was attempted to avoid destroying a legitimate owner-created role. Review immediately: " + role.name + " (" + role.id + ").");
+    // Keep the role, but strip dangerous permission bits until an owner reviews it.
+    const dangerousMask = ANTI_NUKE_BOT_DANGEROUS_PERMISSIONS.reduce((mask, permission) => mask | permission, 0n);
+    try {
+      await role.setPermissions(
+        role.permissions.bitfield & ~dangerousMask,
+        "Elixe anti-nuke: contain newly created privileged role without reliable actor attribution"
+      );
+      await notifyAntiNukeOwner(role.guild, "A newly created role had dangerous permissions, but Discord did not identify who created it. Elixe removed its dangerous permissions without deleting the role. Review: " + role.name + " (" + role.id + ").");
+    } catch (error) {
+      console.error("[ANTI-NUKE] Could not contain unattributed dangerous role:", role.id, error);
+      await notifyAntiNukeOwner(role.guild, "A newly created role had dangerous permissions and its creator could not be identified. Elixe could not strip those permissions. Role: " + role.name + " (" + role.id + "). Review immediately.");
+    }
     return;
   }
   if (isAntiNukeTrustedActor(role.guild, executorId)) return;
