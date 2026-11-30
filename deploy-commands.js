@@ -463,6 +463,8 @@ const commands = [
   new SlashCommandBuilder().setName("antinuke").setDescription("Manage Elixe • As anti-nuke protection.")
     .addSubcommand(sc=>sc.setName("setup").setDescription("Initialize anti-nuke protection and check required permissions."))
     .addSubcommand(sc=>sc.setName("status").setDescription("View active protections, bot permissions, and backup status."))
+    .addSubcommand(sc=>sc.setName("logs").setDescription("Set the private security alert channel.")
+      .addChannelOption(o=>o.setName("channel").setDescription("Private staff alert channel").addChannelTypes(ChannelType.GuildText).setRequired(true)))
     .addSubcommand(sc=>sc.setName("backup-now").setDescription("Create an immediate channel-configuration backup."))
     .addSubcommand(sc=>sc.setName("user-add").setDescription("Add a trusted user (bot-owner only).")
       .addUserOption(o=>o.setName("user").setDescription("User to trust").setRequired(true)))
@@ -488,7 +490,7 @@ const commands = [
 
 const token = process.env.DISCORD_TOKEN;
 const clientId = process.env.CLIENT_ID;
-const guildId = "1572968551973654528";
+const primaryGuildId = "1572968551973654528";
 
 if (!token || !clientId) {
   console.error("Missing DISCORD_TOKEN or CLIENT_ID. Check your environment variables.");
@@ -498,42 +500,30 @@ if (!token || !clientId) {
 const rest = new REST({ version: "10" }).setToken(token);
 
 try {
-  const route = guildId
-    ? Routes.applicationGuildCommands(clientId, guildId)
-    : Routes.applicationCommands(clientId);
-
-  console.log(`[COMMANDS] Registering ${commands.length} commands for application ${clientId}${guildId ? ` in guild ${guildId}` : " globally"}.`);
-
-  const submitted = await rest.put(route, { body: commands });
-
-  if (!Array.isArray(submitted)) {
-    throw new Error("Discord registration response was not an array.");
-  }
-
-  const fetched = await rest.get(route);
-  if (!Array.isArray(fetched)) {
-    throw new Error("Discord command verification response was not an array.");
-  }
-
+  // Register globally so subscribed customer servers receive the command set.
+  // Keep a guild-scoped copy on the original server for immediate availability
+  // while Discord propagates the global command update.
+  const routes = [
+    { route: Routes.applicationCommands(clientId), label: "global application" },
+    { route: Routes.applicationGuildCommands(clientId, primaryGuildId), label: "primary guild" }
+  ];
   const expectedNames = commands.map(command => command.name).sort();
-  const actualNames = fetched.map(command => command.name).sort();
-  const missingNames = expectedNames.filter((name, index) => actualNames[index] !== name);
-  const unexpectedNames = actualNames.filter(name => !expectedNames.includes(name));
 
-  console.log(`[COMMANDS] Discord accepted ${submitted.length} commands; verification GET returned ${fetched.length} commands.`);
-  console.log(`[COMMANDS] Registered names: ${actualNames.join(", ")}`);
-
-  if (fetched.length !== commands.length || missingNames.length > 0 || unexpectedNames.length > 0) {
-    console.error("[COMMANDS] VERIFICATION MISMATCH.", {
-      expectedCount: commands.length,
-      actualCount: fetched.length,
-      expectedNames,
-      actualNames
-    });
-    process.exit(1);
+  for (const target of routes) {
+    console.log(`[COMMANDS] Registering ${commands.length} commands for ${target.label}.`);
+    const submitted = await rest.put(target.route, { body: commands });
+    if (!Array.isArray(submitted)) throw new Error("Discord registration response was not an array for " + target.label + ".");
+    const fetched = await rest.get(target.route);
+    if (!Array.isArray(fetched)) throw new Error("Discord command verification response was not an array for " + target.label + ".");
+    const actualNames = fetched.map(command => command.name).sort();
+    const missingNames = expectedNames.filter((name, index) => actualNames[index] !== name);
+    const unexpectedNames = actualNames.filter(name => !expectedNames.includes(name));
+    console.log(`[COMMANDS] ${target.label}: accepted ${submitted.length}; verification returned ${fetched.length}.`);
+    if (fetched.length !== commands.length || missingNames.length > 0 || unexpectedNames.length > 0) {
+      throw new Error("Command verification mismatch for " + target.label + ": expected " + commands.length + ", received " + fetched.length + ".");
+    }
+    console.log(`[COMMANDS] VERIFIED: all ${fetched.length} commands are stored for ${target.label}.`);
   }
-
-  console.log(`[COMMANDS] VERIFIED: all ${fetched.length} commands are stored by Discord for the target ${guildId ? "guild" : "application"}.`);
 } catch (error) {
   console.error("[COMMANDS] Registration/verification failed:", error);
   process.exit(1);
