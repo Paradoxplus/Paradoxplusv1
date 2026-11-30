@@ -481,12 +481,16 @@ const commands = [
     .addSubcommand(sc=>sc.setName("report").setDescription("Privately report a safety concern to moderators.")
       .addStringOption(o=>o.setName("message_link").setDescription("Link to the message; do not upload or quote sensitive material.").setRequired(true))
       .addStringOption(o=>o.setName("reason").setDescription("Brief reason, without repeating explicit details.").setRequired(true))),
+  new SlashCommandBuilder().setName("afk").setDescription("Configure ELIXE's persistent AFK voice channel.")
+    .addSubcommand(sc => sc.setName("vc").setDescription("Join and stay in a voice channel.")
+      .addChannelOption(o => o.setName("channel").setDescription("Voice channel ELIXE should stay in").addChannelTypes(ChannelType.GuildVoice).setRequired(true)))
+    .addSubcommand(sc => sc.setName("leave").setDescription("Clear the AFK voice channel and leave voice.")),
   new SlashCommandBuilder().setName("message-archive").setDescription("Export archived messages from a channel (two-owner access only).")
     .addSubcommand(sc=>sc.setName("export").setDescription("Export the last seven days of archived messages.")
       .addStringOption(o=>o.setName("channel_id").setDescription("Channel ID to export").setRequired(true))
       .addBooleanOption(o=>o.setName("deleted_only").setDescription("Only include messages that were deleted"))),
 
-].filter(command => ["strikes","remove-strike","strike","warn","warnings","clear-warnings","lock","unlock","slowmode","nickname","role-add","role-remove","modstats","unban","voice-mute","voice-unmute","disconnect","kick","ban","timeout","untimeout","purge","modlog","case","case-reason","note","notes","clear-notes","softban","purge-user","purge-bots","purge-links","purge-invites","purge-attachments","purge-embeds","purge-mentions","purge-stickers","purge-contains","hide","show","voice-deafen","voice-undeafen","move-member","nick-reset","banlist","slowmode-off","unwarn","clear-reactions","set-topic","contentguard","bot","owner","antinuke","recovery","delete"].includes(command.name)).map(c => c.toJSON());
+].filter(command => ["strikes","remove-strike","strike","warn","warnings","clear-warnings","lock","unlock","slowmode","nickname","role-add","role-remove","modstats","unban","voice-mute","voice-unmute","disconnect","kick","ban","timeout","untimeout","purge","modlog","case","case-reason","note","notes","clear-notes","softban","purge-user","purge-bots","purge-links","purge-invites","purge-attachments","purge-embeds","purge-mentions","purge-stickers","purge-contains","hide","show","voice-deafen","voice-undeafen","move-member","nick-reset","banlist","slowmode-off","unwarn","clear-reactions","set-topic","contentguard","bot","owner","antinuke","recovery","delete","afk"].includes(command.name)).map(c => c.toJSON());
 
 const token = process.env.DISCORD_TOKEN;
 const clientId = process.env.CLIENT_ID;
@@ -512,7 +516,7 @@ try {
       .addStringOption(o => o.setName("channel_id").setDescription("Original channel ID").setRequired(true))
       .addStringOption(o => o.setName("backup_file").setDescription("Exact backup filename").setRequired(true)));
   const globalCommands = commands.filter(command =>
-    ["antinuke", "bot", "owner", "contentguard"].includes(command.name)
+    ["antinuke", "bot", "owner", "contentguard", "afk"].includes(command.name)
   );
   globalCommands.push(globalRecoveryCommand.toJSON());
   const routes = [
