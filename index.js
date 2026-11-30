@@ -857,6 +857,7 @@ client.on(Events.MessageDelete, async deletedMessage => {
 });
 
 const antiNukeRegisteredHandlers = new Set();
+const antiNukeEntitlementWarningAt = new Map();
 function registerAntiNukeEvent(event, label, handler) {
   const registrationKey = String(event) + ":" + label;
   if (antiNukeRegisteredHandlers.has(registrationKey)) {
@@ -873,8 +874,21 @@ function registerAntiNukeEvent(event, label, handler) {
       .then(async () => {
         // All Elixe anti-nuke event handlers are inactive until this guild has an active plan.
         if (guild && guild.id === ANTI_NUKE_GUILD_ID) {
-          const entitlement = await getGuildEntitlement(guild.id);
-          if (!entitlement.active) return;
+          try {
+            const entitlement = await getGuildEntitlement(guild.id);
+            // An explicitly inactive plan disables the protected event handlers.
+            if (!entitlement.active) return;
+            antiNukeEntitlementWarningAt.delete(guild.id);
+          } catch (entitlementError) {
+            // A temporary database outage must not silently disable live security handlers.
+            console.error("[ANTI-NUKE] Entitlement check failed; continuing protection in fail-open security mode:", entitlementError);
+            const lastWarning = antiNukeEntitlementWarningAt.get(guild.id) || 0;
+            if (Date.now() - lastWarning > 60000) {
+              antiNukeEntitlementWarningAt.set(guild.id, Date.now());
+              await notifyAntiNukeOwner(guild,
+                "The entitlement database check failed. ELIXE is keeping anti-nuke event protection active until the database responds again. Check the database connection and plan status.");
+            }
+          }
         }
         return handler(...args);
       })
@@ -995,65 +1009,6 @@ client.on(Events.MessageCreate, async message => {
 
 // Channel deletion recovery: trusted status never exempts a human actor.
 const elixeIntentionalChannelDeletes = new Set();
-async function restoreDeletedChannelFromBackup(channel) {
-  const guild = channel.guild;
-  if (!guild || guild.id !== ANTI_NUKE_GUILD_ID) return false;
-  const backupDir = path.join(DATA_DIR, "channel-backups", guild.id);
-  const files = (await fs.readdir(backupDir).catch(() => []))
-    .filter(file => /^\d+-[a-z0-9_-]+\.json$/i.test(file)).sort().reverse();
-  for (const filename of files) {
-    let snapshot;
-    try { snapshot = JSON.parse(await fs.readFile(path.join(backupDir, filename), "utf8")); }
-    catch (error) { console.error("[ANTI-NUKE] Backup read failed:", filename, error); continue; }
-    if (snapshot.guildId !== guild.id || !Array.isArray(snapshot.channels)) continue;
-    const saved = snapshot.channels.find(item => item.id === channel.id);
-    if (!saved) continue;
-    try {
-      const parent = saved.parentId ? guild.channels.cache.get(saved.parentId) : null;
-      const options = {
-        name: String(saved.name || "recovered-channel").slice(0, 100),
-        type: saved.type,
-        position: Number.isInteger(saved.position) ? saved.position : undefined,
-        permissionOverwrites: Array.isArray(saved.permissionOverwrites) ? saved.permissionOverwrites.map(item => ({
-          id: item.id, type: item.type, allow: BigInt(item.allow || "0"), deny: BigInt(item.deny || "0")
-        })) : [],
-        reason: "ELIXE Anti-Nuke: recover channel deleted by a non-bot actor"
-      };
-      if (parent && saved.type !== ChannelType.GuildCategory) options.parent = parent.id;
-      if (saved.topic != null) options.topic = saved.topic;
-      if (saved.nsfw != null) options.nsfw = Boolean(saved.nsfw);
-      if (saved.rateLimitPerUser != null) options.rateLimitPerUser = saved.rateLimitPerUser;
-      if (saved.bitrate != null) options.bitrate = saved.bitrate;
-      if (saved.userLimit != null) options.userLimit = saved.userLimit;
-      if (saved.rtcRegion != null) options.rtcRegion = saved.rtcRegion;
-      if (saved.defaultAutoArchiveDuration != null) options.defaultAutoArchiveDuration = saved.defaultAutoArchiveDuration;
-      const restored = await guild.channels.create(options);
-      await notifyAntiNukeOwner(guild, "Recovered deleted channel **" + saved.name + "** as " + restored.toString() + ". Discord assigns a new channel ID; messages and old invite links cannot be restored by a channel-configuration backup.");
-      return true;
-    } catch (error) {
-      console.error("[ANTI-NUKE] Channel recovery failed:", channel.id, error);
-      await notifyAntiNukeOwner(guild, "A deleted channel was found in backup, but recovery failed for **" + saved.name + "**: " + String(error?.message || error).slice(0, 250));
-      return false;
-    }
-  }
-  await notifyAntiNukeOwner(guild, "A channel was deleted but no matching channel-configuration backup was found. Channel ID: " + channel.id + ". Create frequent backups and check the audit log.");
-  return false;
-}
-
-registerAntiNukeEvent(Events.ChannelDelete, "Channel deletion recovery", async channel => {
-  if (channel.guild?.id !== ANTI_NUKE_GUILD_ID) return;
-  if (elixeIntentionalChannelDeletes.delete(channel.id)) return;
-  const entry = await findRecentAuditExecutor(channel.guild, AuditLogEvent.ChannelDelete, channel.id, 30000);
-  // Intentional ELIXE actions (ticket closure or the owner-only delete UI) are not restored.
-  if (entry?.executorId === client.user?.id) return;
-  if (entry?.executorId) {
-    await notifyAntiNukeOwner(channel.guild, "Channel deletion detected. Actor: <@" + entry.executorId + ">. Whitelist status does not exempt channel deletion. Attempting recovery.");
-  } else {
-    await notifyAntiNukeOwner(channel.guild, "Channel deletion detected, but Discord did not identify the executor. Attempting recovery regardless of whitelist status.");
-  }
-  await restoreDeletedChannelFromBackup(channel);
-});
-
 registerAntiNukeEvent(Events.GuildRoleCreate, "Role creation", async role => {
   if (role.guild.id !== ANTI_NUKE_GUILD_ID) return;
   void syncRankRoles(role.guild).catch(error => console.error("Role-create auto-sync failed:", error));
@@ -1953,6 +1908,12 @@ async function findChannelDeleteExecutorFast(guild, channelId, eventStartedAt) {
 
 registerAntiNukeEvent(Events.ChannelDelete, "Channel deletion / recovery", channel => {
   if (!channel?.guild || channel.guild.id !== ANTI_NUKE_GUILD_ID || channel.isThread?.()) return;
+  // ELIXE's own approved deletions are explicitly marked before the API call.
+  // Consume the marker here so this single recovery handler never resurrects them.
+  if (elixeIntentionalChannelDeletes.delete(channel.id)) {
+    console.log("[CHANNEL-ANTI-NUKE] Skipping recovery for an intentional ELIXE deletion:", channel.id);
+    return;
+  }
   const guild = channel.guild;
   const eventStartedAt = Date.now();
   if (antiNukeChannelDeleteLocks.has(channel.id)) return;
