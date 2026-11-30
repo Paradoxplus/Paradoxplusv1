@@ -993,6 +993,65 @@ client.on(Events.MessageCreate, async message => {
   }).catch(error => console.error("[AFK] Mention notice failed:", error));
 });
 
+// Channel deletion recovery: trusted status never exempts a human actor.
+async function restoreDeletedChannelFromBackup(channel) {
+  const guild = channel.guild;
+  if (!guild || guild.id !== ANTI_NUKE_GUILD_ID) return false;
+  const backupDir = path.join(DATA_DIR, "channel-backups", guild.id);
+  const files = (await fs.readdir(backupDir).catch(() => []))
+    .filter(file => /^\\d+-[a-z0-9_-]+\\.json$/i.test(file)).sort().reverse();
+  for (const filename of files) {
+    let snapshot;
+    try { snapshot = JSON.parse(await fs.readFile(path.join(backupDir, filename), "utf8")); }
+    catch (error) { console.error("[ANTI-NUKE] Backup read failed:", filename, error); continue; }
+    if (snapshot.guildId !== guild.id || !Array.isArray(snapshot.channels)) continue;
+    const saved = snapshot.channels.find(item => item.id === channel.id);
+    if (!saved) continue;
+    try {
+      const parent = saved.parentId ? guild.channels.cache.get(saved.parentId) : null;
+      const options = {
+        name: String(saved.name || "recovered-channel").slice(0, 100),
+        type: saved.type,
+        position: Number.isInteger(saved.position) ? saved.position : undefined,
+        permissionOverwrites: Array.isArray(saved.permissionOverwrites) ? saved.permissionOverwrites.map(item => ({
+          id: item.id, type: item.type, allow: BigInt(item.allow || "0"), deny: BigInt(item.deny || "0")
+        })) : [],
+        reason: "ELIXE Anti-Nuke: recover channel deleted by a non-bot actor"
+      };
+      if (parent && saved.type !== ChannelType.GuildCategory) options.parent = parent.id;
+      if (saved.topic != null) options.topic = saved.topic;
+      if (saved.nsfw != null) options.nsfw = Boolean(saved.nsfw);
+      if (saved.rateLimitPerUser != null) options.rateLimitPerUser = saved.rateLimitPerUser;
+      if (saved.bitrate != null) options.bitrate = saved.bitrate;
+      if (saved.userLimit != null) options.userLimit = saved.userLimit;
+      if (saved.rtcRegion != null) options.rtcRegion = saved.rtcRegion;
+      if (saved.defaultAutoArchiveDuration != null) options.defaultAutoArchiveDuration = saved.defaultAutoArchiveDuration;
+      const restored = await guild.channels.create(options);
+      await notifyAntiNukeOwner(guild, "Recovered deleted channel **" + saved.name + "** as " + restored.toString() + ". Discord assigns a new channel ID; messages and old invite links cannot be restored by a channel-configuration backup.");
+      return true;
+    } catch (error) {
+      console.error("[ANTI-NUKE] Channel recovery failed:", channel.id, error);
+      await notifyAntiNukeOwner(guild, "A deleted channel was found in backup, but recovery failed for **" + saved.name + "**: " + String(error?.message || error).slice(0, 250));
+      return false;
+    }
+  }
+  await notifyAntiNukeOwner(guild, "A channel was deleted but no matching channel-configuration backup was found. Channel ID: " + channel.id + ". Create frequent backups and check the audit log.");
+  return false;
+}
+
+registerAntiNukeEvent(Events.ChannelDelete, "Channel deletion recovery", async channel => {
+  if (channel.guild?.id !== ANTI_NUKE_GUILD_ID) return;
+  const entry = await findRecentAuditExecutor(channel.guild, AuditLogEvent.ChannelDelete, channel.id, 30000);
+  // Intentional ELIXE actions (ticket closure or the owner-only delete UI) are not restored.
+  if (entry?.executorId === client.user?.id) return;
+  if (entry?.executorId) {
+    await notifyAntiNukeOwner(channel.guild, "Channel deletion detected. Actor: <@" + entry.executorId + ">. Whitelist status does not exempt channel deletion. Attempting recovery.");
+  } else {
+    await notifyAntiNukeOwner(channel.guild, "Channel deletion detected, but Discord did not identify the executor. Attempting recovery regardless of whitelist status.");
+  }
+  await restoreDeletedChannelFromBackup(channel);
+});
+
 registerAntiNukeEvent(Events.GuildRoleCreate, "Role creation", async role => {
   if (role.guild.id !== ANTI_NUKE_GUILD_ID) return;
   void syncRankRoles(role.guild).catch(error => console.error("Role-create auto-sync failed:", error));
@@ -3561,6 +3620,50 @@ client.on(Events.InteractionCreate, async interaction => {
     } catch (error) {
       console.error("[Tickets] Could not close ticket:", error);
       return interaction.reply({ content: "Couldn't close the ticket. Check my channel permissions.", ephemeral: true });
+    }
+  }
+
+  // Owner-only channel deletion GUI. Never consult anti-nuke whitelist/trusted status here.
+  if (interaction.isChatInputCommand() && interaction.commandName === "delete" && interaction.options.getSubcommand() === "channel") {
+    if (!interaction.inGuild() || interaction.user.id !== BOT_OWNER_ID) return replyError(interaction, "This private deletion interface is restricted to the configured ELIXE owner.");
+    const channels = await interaction.guild.channels.fetch();
+    const selectable = [...channels.values()].filter(ch => ch && ch.deletable && ch.id !== interaction.channelId);
+    if (!selectable.length) return replyError(interaction, "No deletable channels are available.");
+    const row = new ActionRowBuilder().addComponents(
+      new ChannelSelectMenuBuilder().setCustomId("elixe_delete_channel_select:" + interaction.user.id)
+        .setPlaceholder("Select a channel to delete").setMinValues(1).setMaxValues(1)
+    );
+    return interaction.reply({ content: "🔒 **ELIXE • Protected channel deletion**\nOnly the configured bot owner can use this interface. Select a channel, then confirm the deletion.", components: [row], ephemeral: true });
+  }
+
+  if (interaction.isChannelSelectMenu() && interaction.customId.startsWith("elixe_delete_channel_select:")) {
+    const ownerId = interaction.customId.split(":")[1];
+    if (interaction.user.id !== BOT_OWNER_ID || interaction.user.id !== ownerId || !interaction.inGuild()) return interaction.reply({ content: "You are not authorized to use this deletion interface.", ephemeral: true });
+    const channelId = interaction.values[0];
+    const target = await interaction.guild.channels.fetch(channelId).catch(() => null);
+    if (!target || !target.deletable || target.id === interaction.channelId) return interaction.reply({ content: "That channel is unavailable or cannot be deleted by ELIXE.", ephemeral: true });
+    const confirm = new ActionRowBuilder().addComponents(
+      new ButtonBuilder().setCustomId("elixe_delete_channel_confirm:" + ownerId + ":" + target.id).setLabel("Confirm deletion").setStyle(ButtonStyle.Danger),
+      new ButtonBuilder().setCustomId("elixe_delete_channel_cancel:" + ownerId).setLabel("Cancel").setStyle(ButtonStyle.Secondary)
+    );
+    return interaction.update({ content: "⚠️ **Confirm channel deletion**\nChannel: " + target.toString() + "\nID: \`" + target.id + "\`\nThis cannot restore messages or the original channel ID.", components: [confirm] });
+  }
+
+  if (interaction.isButton() && interaction.customId.startsWith("elixe_delete_channel_")) {
+    const parts = interaction.customId.split(":");
+    if (interaction.user.id !== BOT_OWNER_ID || interaction.user.id !== parts[1] || !interaction.inGuild()) return interaction.reply({ content: "You are not authorized to use this deletion interface.", ephemeral: true });
+    if (interaction.customId.startsWith("elixe_delete_channel_cancel:")) return interaction.update({ content: "Channel deletion cancelled.", components: [] });
+    if (interaction.customId.startsWith("elixe_delete_channel_confirm:")) {
+      const target = await interaction.guild.channels.fetch(parts[2]).catch(() => null);
+      if (!target || !target.deletable) return interaction.update({ content: "That channel is no longer available or cannot be deleted.", components: [] });
+      await interaction.update({ content: "Deleting " + target.toString() + "…", components: [] });
+      try {
+        await target.delete("ELIXE owner-only protected channel deletion requested by " + BOT_OWNER_ID);
+        return interaction.editReply({ content: "✅ Channel deleted: **" + target.name + "**", components: [] });
+      } catch (error) {
+        console.error("[ELIXE Delete UI] Channel deletion failed:", error);
+        return interaction.editReply({ content: "Deletion failed. Check ELIXE's Manage Channels permission and role hierarchy.", components: [] });
+      }
     }
   }
 
