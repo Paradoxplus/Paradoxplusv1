@@ -2,7 +2,7 @@
   "name": "premium-discord-rank-bot",
   "version": "1.0.0",
   "private": true,
-  "description": "A branded Discord rank-management bot with slash and dot-prefix commands, role detection, rank history, announcements, analytics, search, and audit logs.",
+  "description": "ELIXE Discord security and community platform with anti-nuke monitoring, incident alerts, permission rollback, configuration recovery, and rank-management tools.",
   "type": "module",
   "main": "index.js",
   "scripts": {
