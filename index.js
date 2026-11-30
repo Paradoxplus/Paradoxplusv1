@@ -9,7 +9,7 @@ import crypto from "node:crypto";
 import { spawn } from "node:child_process";
 import { deflateRawSync } from "node:zlib";
 import { startDashboard } from "./dashboard.js";
-import { initStore, getGuildEntitlement } from "./elixe/storage.js";
+import { initStore, getGuildEntitlement, getConfig as getElixeGuildConfig } from "./elixe/storage.js";
 import { onAudit as onElixeAudit, onJoin as onElixeJoin, onSelfUpdate as onElixeSelfUpdate } from "./elixe/security.js";
 import { joinVoiceChannel, VoiceConnectionStatus, entersState, getVoiceConnection } from "@discordjs/voice";
 const EXILE_AS_BANNER_URL = "https://plain-eeur-prod-public.komododecks.com/202611/20/7GMXqpQZLSNrc1rfctNW/image.gif";
@@ -1114,7 +1114,8 @@ async function notifyAntiNukeOwner(guild, message) {
     .setTimestamp();
   try {
     const config = getGuildConfig(guild.id);
-    const logChannelId = config.antiNukeLogChannelId || config.logChannelId;
+    const customerConfig = await getElixeGuildConfig(guild.id).catch(() => ({}));
+    const logChannelId = config.antiNukeLogChannelId || customerConfig.logChannelId || config.logChannelId;
     if (logChannelId) {
       const channel = await guild.channels.fetch(logChannelId).catch(() => null);
       const botMember = guild.members.me || await guild.members.fetchMe().catch(() => null);
