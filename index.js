@@ -1292,6 +1292,44 @@ registerAntiNukeEvent(Events.GuildRoleUpdate, "Role permission escalation", asyn
   await inspectRolePermissionEscalation(oldRole, newRole);
 });
 
+// Audit-log-independent guard: a bot can be granted an existing privileged role
+// long after it joined. Remove only newly assigned dangerous roles from untrusted bots.
+registerAntiNukeEvent(Events.GuildMemberUpdate, "Privileged bot role assignment", async (oldMember, newMember) => {
+  const guild = newMember.guild;
+  if (guild.id !== ANTI_NUKE_GUILD_ID || !newMember.user.bot ||
+      newMember.id === client.user.id || isAntiNukeTrustedActor(guild, newMember.id)) return;
+
+  const newlyAssigned = newMember.roles.cache.filter(role =>
+    role.id !== guild.id &&
+    !oldMember.roles.cache.has(role.id) &&
+    hasDangerousPermissions(role.permissions)
+  );
+  if (!newlyAssigned.size) return;
+
+  const removable = newlyAssigned.filter(role => role.editable);
+  const blocked = newlyAssigned.filter(role => !role.editable);
+  if (removable.size) {
+    try {
+      await newMember.roles.remove(
+        [...removable.keys()],
+        "Elixe anti-nuke: remove newly assigned privileged roles from an untrusted bot"
+      );
+    } catch (error) {
+      console.error("[ANTI-NUKE] Could not remove privileged roles from bot:", newMember.id, error);
+    }
+  }
+
+  await notifyAntiNukeOwner(
+    guild,
+    "A bot was granted an existing role with dangerous permissions. " +
+    (removable.size ? "Elixe removed " + removable.size + " newly assigned privileged role(s)." : "Elixe could not remove the role(s).") +
+    (blocked.size ? " " + blocked.size + " role(s) are above Elixe in the role hierarchy." : "") +
+    " Bot: <@" + newMember.id + "> (" + newMember.id + "). Roles: " +
+    [...newlyAssigned.values()].map(role => role.name + " (" + role.id + ")").join(", ") +
+    ". Add this bot to the explicit anti-nuke bot whitelist before granting it privileged roles if it is trusted."
+  );
+});
+
 const OWNER_GUARD_ROLE_NAME = "Elixe • Owner";
 const ownerGuardRoleLocks = new Set();
 
