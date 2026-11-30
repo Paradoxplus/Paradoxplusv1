@@ -322,7 +322,7 @@ function decorateBotPayload(payload, guild) {
   if (typeof result.content === "string") result.content = result.content
     .replace(/Premium ticket portal published/gi, "Ticket panel posted")
     .replace(/redeem a code with \x60?\?redeem CODE\x60? to unlock anti-nuke protection/gi, "redeem a code with ?redeem CODE to enable anti-nuke")
-    .replace(/This server doesn't have an active Elixe plan\./gi, "This server doesn't have an active Elixe plan.");
+    .replace(/This server doesn't have an active Elixe plan\./gi, "No subscription active. Please buy a key in our Discord server: https://discord.gg/qDvbEWfrDt");
   if (Array.isArray(result.embeds) && result.embeds.length) {
     const embedText = result.embeds.map(embedToPlainText).filter(Boolean).join("\n\n━━━━━━━━━━━━━━━━━━━━━━━━\n\n");
     result.content = [result.content, embedText].filter(Boolean).join("\n\n");
@@ -3346,7 +3346,7 @@ client.on(Events.InteractionCreate, async interaction => {
     try {
       const entitlement = await getGuildEntitlement(interaction.guildId);
       if (!entitlement.active) {
-        const reply = { content: "This server doesn't have an active Elixe plan. Redeem a code with `?redeem CODE`.", ephemeral: true, allowedMentions: { parse: [] } };
+        const reply = { content: "No subscription active. Please buy a key in our Discord server: https://discord.gg/qDvbEWfrDt Redeem a code with `?redeem CODE`.", ephemeral: true, allowedMentions: { parse: [] } };
         if (interaction.isRepliable() && !interaction.replied && !interaction.deferred) return interaction.reply(reply);
         return;
       }
@@ -4155,7 +4155,7 @@ client.on(Events.InteractionCreate, async interaction => {
         return replyError(interaction, "The server owner or a member with Manage Server permission can configure ELIXE Anti-Nuke.");
       }
       const entitlement = await getGuildEntitlement(interaction.guildId);
-      if (!entitlement.active) return replyError(interaction, "This server doesn’t have an active Elixe plan. Use ?redeem CODE to activate it.");
+      if (!entitlement.active) return replyError(interaction, "No subscription active. Please buy a key in our Discord server: https://discord.gg/qDvbEWfrDt");
       const action = interaction.options.getSubcommand();
       const config = getGuildConfig(interaction.guildId);
 
@@ -6029,7 +6029,7 @@ client.on(Events.MessageCreate, async message => {
     }
   try {
     const entitlement = await getGuildEntitlement(message.guild.id);
-    if (!entitlement.active) return message.reply({ content: "This server doesn't have an active Elixe plan. Redeem a code with `?redeem CODE`.", allowedMentions: { parse: [] } });
+    if (!entitlement.active) return message.reply({ content: "No subscription active. Please buy a key in our Discord server: https://discord.gg/qDvbEWfrDt Redeem a code with `?redeem CODE`.", allowedMentions: { parse: [] } });
   } catch (error) {
     console.error("[Elixe billing] Subscription check failed:", error.message);
     return message.reply({ content: "Couldn't check the plan for this server. Try again shortly.", allowedMentions: { parse: [] } });
@@ -6068,7 +6068,7 @@ client.on(Events.MessageCreate, async message => {
         return fail("The server owner or a member with Manage Server permission can run anti-nuke setup.");
       }
       const entitlement = await getGuildEntitlement(message.guild.id);
-      if (!entitlement.active) return fail("This server doesn’t have an active Elixe plan. Use ?redeem CODE to activate it.");
+      if (!entitlement.active) return fail("No subscription active. Please buy a key in our Discord server: https://discord.gg/qDvbEWfrDt");
       const botMember = await message.guild.members.fetchMe().catch(() => null);
       const required = [
         [PermissionFlagsBits.ViewAuditLog, "View Audit Log"],
