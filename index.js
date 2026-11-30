@@ -2654,19 +2654,17 @@ registerAntiNukeEvent(Events.GuildStickerDelete, "Sticker deletion recovery", as
 });
 
 async function createGuildChannelBackup(guild, reason = "hourly") {
-  const channels = await guild.channels.fetch();
   const entitlement = await getGuildEntitlement(guild.id);
   if (!entitlement.active) return 0;
-  {
-    await backupGuildStickers(guild, reason).catch(error => {
+  const channels = await guild.channels.fetch();
+  await backupGuildStickers(guild, reason).catch(error => {
       console.error("[StickerBackup] Scheduled sticker backup failed:", error);
       void notifyAntiNukeOwner(guild, "Sticker backup failed: " + String(error?.message || error).slice(0, 250));
     });
-    await backupGuildEmojis(guild, reason).catch(error => {
-      console.error("[EmojiBackup] Scheduled emoji backup failed:", error);
-      void notifyAntiNukeOwner(guild, "Custom emoji/GIF backup failed: " + String(error?.message || error).slice(0, 250));
-    });
-  }
+  await backupGuildEmojis(guild, reason).catch(error => {
+    console.error("[EmojiBackup] Scheduled emoji backup failed:", error);
+    void notifyAntiNukeOwner(guild, "Custom emoji/GIF backup failed: " + String(error?.message || error).slice(0, 250));
+  });
   const snapshot = {
     schemaVersion: 1,
     guildId: guild.id,
@@ -3947,11 +3945,9 @@ client.on(Events.InteractionCreate, async interaction => {
     }
 
     if (interaction.commandName === "bot") {
-      if (!isBotOwner(interaction.user.id)) {
-        return replyError(interaction, "Only the configured Elixe • As bot owner can manage the bot whitelist.");
-      }
-      if (interaction.guildId !== ANTI_NUKE_GUILD_ID) {
-        return replyError(interaction, "The bot whitelist is configured for the Elixe • As main server only.");
+      if (!interaction.inGuild() || (interaction.guild.ownerId !== interaction.user.id &&
+          !interaction.memberPermissions?.has(PermissionFlagsBits.ManageGuild) && !isBotOwner(interaction.user.id))) {
+        return replyError(interaction, "The server owner or a member with Manage Server permission can manage this server's trusted-bot list.");
       }
       if (interaction.options.getSubcommandGroup() !== "whitelist") {
         return replyError(interaction, "Unknown bot whitelist action.");
@@ -3993,11 +3989,9 @@ client.on(Events.InteractionCreate, async interaction => {
       return replyError(interaction, "Unknown bot whitelist action.");
     }
     if (interaction.commandName === "owner") {
-      if (!isBotOwner(interaction.user.id)) {
-        return replyError(interaction, "Only Fearless, the configured Elixe • As bot owner, can manage this whitelist.");
-      }
-      if (interaction.guildId !== ANTI_NUKE_GUILD_ID) {
-        return replyError(interaction, "The owner whitelist is configured for the Elixe • As main server only.");
+      if (!interaction.inGuild() || (interaction.guild.ownerId !== interaction.user.id &&
+          !interaction.memberPermissions?.has(PermissionFlagsBits.ManageGuild) && !isBotOwner(interaction.user.id))) {
+        return replyError(interaction, "The server owner or a member with Manage Server permission can manage this server's trusted-user list.");
       }
       if (interaction.options.getSubcommandGroup() !== "whitelist") {
         return replyError(interaction, "Unknown owner whitelist action.");
@@ -4150,11 +4144,9 @@ client.on(Events.InteractionCreate, async interaction => {
     }
 
     if (interaction.commandName === "antinuke") {
-      if (!isBotOwner(interaction.user.id)) {
-        return replyError(interaction, "Only the configured Elixe • As bot owner can manage anti-nuke controls.");
-      }
-      if (interaction.guildId !== ANTI_NUKE_GUILD_ID) {
-        return replyError(interaction, "Anti-nuke controls are currently configured for the Elixe • As main server only.");
+      if (!interaction.inGuild() || (interaction.guild.ownerId !== interaction.user.id &&
+          !interaction.memberPermissions?.has(PermissionFlagsBits.ManageGuild) && !isBotOwner(interaction.user.id))) {
+        return replyError(interaction, "The server owner or a member with Manage Server permission can configure ELIXE Anti-Nuke.");
       }
       const entitlement = await getGuildEntitlement(interaction.guildId);
       if (!entitlement.active) return replyError(interaction, "This server doesn’t have an active Elixe plan. Use ?redeem CODE to activate it.");
@@ -4195,6 +4187,21 @@ client.on(Events.InteractionCreate, async interaction => {
           ephemeral: true,
           allowedMentions: { parse: [] }
         });
+      }
+
+      if (action === "logs") {
+        const channel = interaction.options.getChannel("channel", true);
+        const botMember = interaction.guild.members.me || await interaction.guild.members.fetchMe().catch(() => null);
+        if (!channel.isTextBased() || !channel.permissionsFor(botMember)?.has([
+          PermissionFlagsBits.ViewChannel,
+          PermissionFlagsBits.SendMessages,
+          PermissionFlagsBits.EmbedLinks
+        ])) {
+          return replyError(interaction, "ELIXE needs View Channel, Send Messages and Embed Links in that alert channel.");
+        }
+        config.antiNukeLogChannelId = channel.id;
+        await saveDatabase();
+        return interaction.reply({ content: "ELIXE security alerts will be delivered to " + channel.toString() + ".", ephemeral: true, allowedMentions: { parse: [] } });
       }
 
       if (action === "setup") {
