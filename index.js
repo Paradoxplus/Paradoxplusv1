@@ -5799,19 +5799,14 @@ client.on(Events.MessageCreate, async message => {
         "[Invite Elixe](https://discord.com/oauth2/authorize?client_id=" + client.user.id + "&scope=bot+applications.commands&permissions=8)  •  " +
         "[Support](https://discord.com/channels/1568943817762017400/1572968553924141166)\n" +
         "-# Powered By ELIXE";
-      console.log("[PREFIX DEBUG] Help handler matched", {
-        guildId: message.guild.id,
-        channelId: message.channelId,
-        helpTextLength: helpText.length
-      });
       try {
         await originalGuildTextSend.call(message.channel, {
           content: helpText,
           allowedMentions: { repliedUser: false, parse: [] }
         });
-        console.log("[PREFIX DEBUG] Help reply sent", { channelId: message.channelId });
+
       } catch (error) {
-        console.error("[PREFIX DEBUG] Help reply failed", {
+        console.error("[Help] Reply failed", {
           channelId: message.channelId,
           code: error?.code,
           message: error?.message
