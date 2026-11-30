@@ -994,6 +994,7 @@ client.on(Events.MessageCreate, async message => {
 });
 
 // Channel deletion recovery: trusted status never exempts a human actor.
+const elixeIntentionalChannelDeletes = new Set();
 async function restoreDeletedChannelFromBackup(channel) {
   const guild = channel.guild;
   if (!guild || guild.id !== ANTI_NUKE_GUILD_ID) return false;
@@ -1041,6 +1042,7 @@ async function restoreDeletedChannelFromBackup(channel) {
 
 registerAntiNukeEvent(Events.ChannelDelete, "Channel deletion recovery", async channel => {
   if (channel.guild?.id !== ANTI_NUKE_GUILD_ID) return;
+  if (elixeIntentionalChannelDeletes.delete(channel.id)) return;
   const entry = await findRecentAuditExecutor(channel.guild, AuditLogEvent.ChannelDelete, channel.id, 30000);
   // Intentional ELIXE actions (ticket closure or the owner-only delete UI) are not restored.
   if (entry?.executorId === client.user?.id) return;
@@ -3615,6 +3617,8 @@ client.on(Events.InteractionCreate, async interaction => {
       );
       await archiveTicketTranscript(interaction.channel, interaction.user.id, "Closed using the ticket close button.");
       await interaction.update({ content: "🔒 Ticket closed. Its transcript has been saved in #ticket-transcripts. This channel will now be deleted.", components: [disabledRow] });
+      elixeIntentionalChannelDeletes.add(interaction.channel.id);
+      setTimeout(() => elixeIntentionalChannelDeletes.delete(interaction.channel.id), 30000);
       await interaction.channel.delete("Exile AS ticket archived and automatically deleted after closure");
       return;
     } catch (error) {
@@ -3658,6 +3662,8 @@ client.on(Events.InteractionCreate, async interaction => {
       if (!target || !target.deletable) return interaction.update({ content: "That channel is no longer available or cannot be deleted.", components: [] });
       await interaction.update({ content: "Deleting " + target.toString() + "…", components: [] });
       try {
+        elixeIntentionalChannelDeletes.add(target.id);
+        setTimeout(() => elixeIntentionalChannelDeletes.delete(target.id), 30000);
         await target.delete("ELIXE owner-only protected channel deletion requested by " + BOT_OWNER_ID);
         return interaction.editReply({ content: "✅ Channel deleted: **" + target.name + "**", components: [] });
       } catch (error) {
