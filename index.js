@@ -867,6 +867,7 @@ function registerAntiNukeEvent(event, label, handler) {
   client.on(event, (...args) => {
     const guild = args.find(value => value?.guild)?.guild ||
       args.find(value => value?.first)?.first()?.guild ||
+      args.find(value => value?.members && value?.roles && value?.channels)?.valueOf?.() ||
       null;
     Promise.resolve()
       .then(async () => {
@@ -1473,9 +1474,48 @@ async function inspectNewBot(member) {
     console.error("[ANTI-NUKE] Could not remove newly added privileged bot:", member.id, error);
     await notifyAntiNukeOwner(member.guild, "A newly added bot <@" + member.id + "> had elevated permissions, but I could not ban it. Audit-log inviter: " + (executorId || "unknown") + ". Error: " + String(error?.message || error).slice(0, 250));
   }
+  // A privileged bot added by an untrusted inviter is a paired threat.
+  // Only punish the inviter when Discord's audit log identifies them.
+  if (executorId && !isAntiNukeTrustedActor(member.guild, executorId)) {
+    await punishAntiNukeExecutor(member.guild, executorId, "adding unauthorized bot <@" + member.id + "> with elevated server permissions");
+  }
   return true;
 }
 
+async function inspectSuspiciousGuildRename(oldGuild, newGuild) {
+  if (!newGuild || newGuild.id !== ANTI_NUKE_GUILD_ID || oldGuild.name === newGuild.name) return false;
+  const suspiciousName = /\\bnuk(?:e|ed|ing)\\b/i.test(newGuild.name);
+  if (!suspiciousName) return false;
+
+  const entry = await findRecentAuditExecutor(newGuild, AuditLogEvent.GuildUpdate, newGuild.id);
+  const executorId = entry?.executorId ?? null;
+  if (executorId && isAntiNukeTrustedActor(newGuild, executorId)) return false;
+
+  const previousName = String(oldGuild.name || "").slice(0, 100);
+  try {
+    await newGuild.setName(previousName, "Elixe anti-nuke: restore server name after suspicious rename");
+    console.warn("[ANTI-NUKE] Restored suspicious server rename:", {
+      guildId: newGuild.id,
+      attemptedName: newGuild.name,
+      restoredName: previousName,
+      executorId
+    });
+  } catch (error) {
+    console.error("[ANTI-NUKE] Could not restore suspicious server name:", error);
+    await notifyAntiNukeOwner(newGuild, "A suspicious server rename was detected, but Elixe could not restore the previous name. Attempted name: " + newGuild.name + "; previous name: " + previousName + "; actor: " + (executorId || "unknown") + "; error: " + String(error?.message || error).slice(0, 200));
+  }
+
+  if (executorId) {
+    await punishAntiNukeExecutor(newGuild, executorId, "changing the server name to a nuke-related name");
+  } else {
+    await notifyAntiNukeOwner(newGuild, "A suspicious server rename was reverted, but Discord's audit log did not identify the actor. Previous name restored: " + previousName + ". Review the audit log.");
+  }
+  return true;
+}
+
+registerAntiNukeEvent(Events.GuildUpdate, "Suspicious server-name change", async (oldGuild, newGuild) => {
+  await inspectSuspiciousGuildRename(oldGuild, newGuild);
+});
 
 async function readLatestChannelBackup(guildId) {
   const backupDir = path.join(DATA_DIR, "channel-backups", guildId);
