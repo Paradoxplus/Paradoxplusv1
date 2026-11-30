@@ -1728,9 +1728,8 @@ registerAntiNukeEvent(Events.ChannelCreate, "Channel creation", async channel =>
 
 
 
-// Detect permission escalation through channel overwrites (including @everyone,
-// role overwrites, and member-specific overwrites). Unknown audit actors are
-// alerted, never treated as proof of an attack.
+// Detect both privilege escalation and access-lockout overwrites. This covers
+// @everyone, role, and member-specific overwrites.
 const ANTI_NUKE_CHANNEL_DANGEROUS_PERMISSIONS = [
   PermissionFlagsBits.Administrator,
   PermissionFlagsBits.BanMembers,
@@ -1741,7 +1740,18 @@ const ANTI_NUKE_CHANNEL_DANGEROUS_PERMISSIONS = [
   PermissionFlagsBits.ManageWebhooks,
   PermissionFlagsBits.ManageMessages,
   PermissionFlagsBits.MentionEveryone,
-  PermissionFlagsBits.ManageThreads
+  PermissionFlagsBits.ManageThreads,
+  PermissionFlagsBits.ManageEvents,
+  PermissionFlagsBits.ManageGuildExpressions,
+  PermissionFlagsBits.CreateInstantInvite,
+  PermissionFlagsBits.ViewChannel,
+  PermissionFlagsBits.SendMessages,
+  PermissionFlagsBits.SendMessagesInThreads,
+  PermissionFlagsBits.Connect,
+  PermissionFlagsBits.Speak,
+  PermissionFlagsBits.CreatePublicThreads,
+  PermissionFlagsBits.CreatePrivateThreads,
+  PermissionFlagsBits.UseApplicationCommands
 ];
 
 async function inspectChannelPermissionEscalation(oldChannel, newChannel) {
@@ -1755,11 +1765,11 @@ async function inspectChannelPermissionEscalation(oldChannel, newChannel) {
   for (const targetId of targetIds) {
     const previous = oldChannel.permissionOverwrites.cache.get(targetId) || null;
     const next = newChannel.permissionOverwrites.cache.get(targetId) || null;
-    const granted = ANTI_NUKE_CHANNEL_DANGEROUS_PERMISSIONS.filter(permission =>
-      (next?.allow.has(permission) && !previous?.allow.has(permission)) ||
-      (previous?.deny.has(permission) && !next?.deny.has(permission))
+    const changedPermissions = ANTI_NUKE_CHANNEL_DANGEROUS_PERMISSIONS.filter(permission =>
+      Boolean(previous?.allow.has(permission)) !== Boolean(next?.allow.has(permission)) ||
+      Boolean(previous?.deny.has(permission)) !== Boolean(next?.deny.has(permission))
     );
-    if (granted.length) changedTargets.push({ targetId, previous, next, granted });
+    if (changedPermissions.length) changedTargets.push({ targetId, previous, next, granted: changedPermissions });
   }
   if (!changedTargets.length) return;
 
@@ -1816,16 +1826,16 @@ async function inspectChannelPermissionEscalation(oldChannel, newChannel) {
 
   if (!executorId) {
     await notifyAntiNukeOwner(newChannel.guild,
-      "A channel overwrite granted dangerous permissions, but the audit-log actor could not be identified. Elixe reverted only the newly granted dangerous permission bits. Channel: " +
+      "A channel overwrite changed privileged or access-control permissions, but the audit-log actor could not be identified. Elixe restored only the affected permission bits. Channel: " +
       newChannel.name + " (" + newChannel.id + "). Review the audit log.");
     return;
   }
 
   await punishAntiNukeExecutor(newChannel.guild, executorId,
-    "granting dangerous channel permissions in " + newChannel.name);
+    "changing privileged or access-control channel permissions in " + newChannel.name);
 }
 
-registerAntiNukeEvent(Events.ChannelUpdate, "Channel permission escalation", async (oldChannel, newChannel) => {
+registerAntiNukeEvent(Events.ChannelUpdate, "Channel overwrite security", async (oldChannel, newChannel) => {
   await inspectChannelPermissionEscalation(oldChannel, newChannel);
 });
 
