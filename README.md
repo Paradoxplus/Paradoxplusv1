@@ -1,6 +1,38 @@
-# Elixe • As
+# ELIXE — Discord Security & Community Platform
 
-A Discord rank-management bot built with discord.js v14 and Node.js 20+.
+ELIXE is a Discord security and community-management platform built with discord.js v14 and Node.js 20+. Its security product focuses on anti-nuke monitoring, permission-change containment, incident alerts and supported configuration recovery. Community rank-management features remain available alongside the security tools.
+
+## ELIXE Anti-Nuke
+
+ELIXE's anti-nuke event handlers run in servers with an active subscription. Global customer slash commands are published for the security workflow, while the original community server retains its full command set.
+
+### Customer setup
+
+1. Invite ELIXE to the server with the bot and applications.commands scopes.
+2. Grant only the permissions needed for the selected protections: View Audit Log, Manage Roles, Manage Channels, Manage Webhooks, Manage Expressions, Ban Members, Kick Members, View Channels, Send Messages and Embed Links.
+3. Keep ELIXE's highest role above the roles it must manage.
+4. Activate the server's ELIXE plan using an issued access code with `?redeem CODE`.
+5. Run `/antinuke setup` and review `/antinuke status`.
+6. Set a private alert destination with `/antinuke logs`.
+7. Use `/antinuke user-add`, `/antinuke user-remove`, `/antinuke user-list`, `/antinuke bot-add`, `/antinuke bot-remove` and `/antinuke bot-list` to manage per-server trust lists.
+
+### Security and recovery commands
+
+- `/antinuke setup` — check the bot's required permissions.
+- `/antinuke status` — inspect protection coverage, permissions and available snapshots.
+- `/antinuke logs channel` — choose the private staff alert channel.
+- `/antinuke backup-now` — create an immediate supported configuration snapshot.
+- `/recovery backups` — list saved channel snapshots.
+- `/recovery restore-channel` — recreate a missing channel from a selected snapshot.
+
+### Important platform limits
+
+ELIXE cannot prevent a Discord server owner from using Discord's own owner-level controls. Channel recovery recreates supported configuration with a new channel ID; it does not recreate the original channel ID or restore its full message history. Other recovery features depend on a valid backup, Discord API availability and the bot's role hierarchy. Detection and audit-log attribution are best-effort; no bot can guarantee prevention of every incident.
+
+### Commercial availability
+
+Customer sign-in and server setup are available through the customer portal. Online checkout is not enabled yet; access is currently activated only through an issued ELIXE access code or an authorized subscription grant. Do not advertise live card checkout until payment processing is enabled.
+
 
 ## Progression model
 
