@@ -1484,7 +1484,7 @@ async function inspectNewBot(member) {
 
 async function inspectSuspiciousGuildRename(oldGuild, newGuild) {
   if (!newGuild || newGuild.id !== ANTI_NUKE_GUILD_ID || oldGuild.name === newGuild.name) return false;
-  const suspiciousName = /\\bnuk(?:e|ed|ing)\\b/i.test(newGuild.name);
+  const suspiciousName = /\bnuk(?:e|ed|ing)\b/i.test(newGuild.name);
   if (!suspiciousName) return false;
 
   const entry = await findRecentAuditExecutor(newGuild, AuditLogEvent.GuildUpdate, newGuild.id);
