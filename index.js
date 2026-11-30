@@ -1153,46 +1153,21 @@ async function enforceRapidBanProtection(guild, bannedUser) {
       item.createdTimestamp <= Date.now() + 2000
     ).length;
 
-    // Treat every unauthorized ban as a threshold breach.
     await notifyAntiNukeOwner(
       guild,
       "Unauthorized member ban detected. Executor: <@" + executorId +
         "> (" + executorId + "). Banned user: <@" + bannedUser.id +
         "> (" + bannedUser.id + "). Bans by this executor in the last 12 seconds: " +
-        recentCount + ". Elixe is attempting immediate enforcement."
+        recentCount + "."
     );
 
-    if (recentCount < 1) return;
+    // A single moderator ban is not a nuke. Require three bans in 12 seconds.
+    if (recentCount < 3) return;
 
-    const actor = await guild.members.fetch(executorId).catch(() => null);
-    if (!actor) {
-      await notifyAntiNukeOwner(
-        guild,
-        "Mass-ban threshold reached (" + recentCount +
-          " bans in 12 seconds) by user ID " + executorId +
-          ", but the executor is no longer in the server."
-      );
-      return;
-    }
-    if (!actor.bannable) {
-      await notifyAntiNukeOwner(
-        guild,
-        "Mass-ban threshold reached (" + recentCount +
-          " bans in 12 seconds) by <@" + executorId +
-          ">, but Discord says the executor is not bannable. Check bot permissions and role hierarchy."
-      );
-      return;
-    }
-
-    await actor.ban({
-      reason: "Elixe • As anti-nuke: rapid mass-ban activity (" +
-        recentCount + " bans in 12 seconds)"
-    });
-    console.error("[ANTI-NUKE] Banned rapid mass-ban executor:", executorId, "bans:", recentCount);
-    await notifyAntiNukeOwner(
+    await punishAntiNukeExecutor(
       guild,
-      "Banned <@" + executorId + "> after detecting " +
-        recentCount + " bans in 12 seconds."
+      executorId,
+      "rapid mass-ban activity: " + recentCount + " member bans within 12 seconds"
     );
   } catch (error) {
     console.error("[ANTI-NUKE] Rapid-ban protection failed:", error);
@@ -1265,8 +1240,14 @@ async function inspectRolePermissionEscalation(oldRole, newRole) {
     return;
   }
   try {
-    await newRole.setPermissions(oldRole.permissions.bitfield, "Anti-nuke: revert unauthorized dangerous role permission escalation");
-    console.error("[ANTI-NUKE] Reverted dangerous permissions on role:", newRole.id, "executor:", executorId);
+    // Strip only the newly granted dangerous bits from the current role state.
+    // This preserves unrelated permission edits that may have happened concurrently.
+    const dangerousMask = newlyGranted.reduce((mask, permission) => mask | permission, 0n);
+    await newRole.setPermissions(
+      newRole.permissions.bitfield & ~dangerousMask,
+      "Anti-nuke: remove unauthorized dangerous role permission escalation"
+    );
+    console.error("[ANTI-NUKE] Removed newly granted dangerous permissions from role:", newRole.id, "executor:", executorId);
   } catch (error) {
     console.error("[ANTI-NUKE] Failed to revert dangerous role permissions:", error);
     await notifyAntiNukeOwner(guild, "A role gained dangerous permissions, but Elixe could not revert them. Role: " + newRole.id + "; executor: " + executorId);
@@ -1543,7 +1524,9 @@ async function inspectNewBot(member) {
   const freshMember = await member.guild.members.fetch(member.id).catch(() => member);
   const hasDangerousPermission = ANTI_NUKE_BOT_DANGEROUS_PERMISSIONS.some(permission => freshMember.permissions.has(permission));
   console.warn("[ANTI-NUKE] New bot joined:", { botId: member.id, executorId, dangerousPermissions: hasDangerousPermission });
-  if (!hasDangerousPermission || member.id === client.user.id || isAntiNukeTrustedActor(member.guild, executorId)) return false;
+  // Screen the bot itself regardless of who invited it. A trusted or compromised
+  // inviter must never be able to smuggle a privileged bot past this check.
+  if (!hasDangerousPermission || member.id === client.user.id) return false;
   try {
     await member.guild.members.ban(member.id, { reason: "Elixe • As anti-nuke: newly added bot had elevated server permissions" });
     console.error("[ANTI-NUKE] Removed newly added bot with elevated permissions:", member.id);
