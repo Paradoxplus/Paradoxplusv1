@@ -503,9 +503,18 @@ try {
   // Register globally so subscribed customer servers receive the command set.
   // Keep a guild-scoped copy on the original server for immediate availability
   // while Discord propagates the global command update.
+  const globalRecoveryCommand = new SlashCommandBuilder()
+    .setName("recovery")
+    .setDescription("Browse and restore this server's ELIXE configuration snapshots.")
+    .setDefaultMemberPermissions(PermissionFlagsBits.ManageGuild)
+    .addSubcommand(sc => sc.setName("backups").setDescription("List available channel snapshots."))
+    .addSubcommand(sc => sc.setName("restore-channel").setDescription("Restore a missing channel from a snapshot.")
+      .addStringOption(o => o.setName("channel_id").setDescription("Original channel ID").setRequired(true))
+      .addStringOption(o => o.setName("backup_file").setDescription("Exact backup filename").setRequired(true)));
   const globalCommands = commands.filter(command =>
-    ["antinuke", "bot", "owner", "contentguard", "recovery"].includes(command.name)
+    ["antinuke", "bot", "owner", "contentguard"].includes(command.name)
   );
+  globalCommands.push(globalRecoveryCommand.toJSON());
   const routes = [
     { route: Routes.applicationCommands(clientId), label: "global customer security", body: globalCommands },
     { route: Routes.applicationGuildCommands(clientId, primaryGuildId), label: "primary guild", body: commands }
