@@ -3891,7 +3891,11 @@ client.on(Events.InteractionCreate, async interaction => {
     }
 
     if (interaction.commandName === "recovery") {
-      if (interaction.user.id !== BOT_OWNER_ID && interaction.user.id !== interaction.guild.ownerId) return replyError(interaction, "Only the server owner or Elixe • As owner can use Recovery Center.");
+      if (!interaction.inGuild() || (interaction.user.id !== BOT_OWNER_ID &&
+          interaction.user.id !== interaction.guild.ownerId &&
+          !interaction.memberPermissions?.has(PermissionFlagsBits.ManageGuild))) {
+        return replyError(interaction, "The server owner or a member with Manage Server permission can use Recovery Center.");
+      }
       const action = interaction.options.getSubcommand();
       if (action === "setup") {
         const channel = interaction.options.getChannel("channel", true);
