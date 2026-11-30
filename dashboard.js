@@ -252,8 +252,8 @@ export function startDashboard({client,getGuildConfig,saveDatabase,getReliabilit
     }
     return json(res,405,{error:"Method not allowed."});
    }
-   if(req.method==="GET"&&url.pathname==="/public"){const page=await fs.readFile(publicHtmlPath);res.writeHead(200,{"content-type":"text/html; charset=utf-8","cache-control":"no-store","x-content-type-options":"nosniff"});return res.end(page);}
-   if(req.method==="GET"&&(url.pathname==="/"||url.pathname==="/index.html")){const page=await fs.readFile(htmlPath);res.writeHead(200,{"content-type":"text/html; charset=utf-8","cache-control":"no-store"});return res.end(page);}
+   if(req.method==="GET"&&(url.pathname==="/"||url.pathname==="/index.html"||url.pathname==="/public")){const page=await fs.readFile(publicHtmlPath);res.writeHead(200,{"content-type":"text/html; charset=utf-8","cache-control":"no-store","x-content-type-options":"nosniff"});return res.end(page);}
+   if(req.method==="GET"&&url.pathname==="/dashboard"){const page=await fs.readFile(htmlPath);res.writeHead(200,{"content-type":"text/html; charset=utf-8","cache-control":"no-store","x-content-type-options":"nosniff"});return res.end(page);}
    res.writeHead(404,{"content-type":"text/plain"});res.end("Not found");
   } catch(error){console.error("Dashboard error:",error);if(!res.headersSent)json(res,500,{error:"Dashboard request failed. Check hosting logs."});else res.end();}
  });
