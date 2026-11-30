@@ -1119,7 +1119,7 @@ async function notifyAntiNukeOwner(guild, message) {
     if (logChannelId) {
       const channel = await guild.channels.fetch(logChannelId).catch(() => null);
       const botMember = guild.members.me || await guild.members.fetchMe().catch(() => null);
-      if (channel?.isTextBased?.() && channel.permissionsFor(botMember)?.has([
+      if (channel?.isTextBased?.() && botMember && channel.permissionsFor(botMember)?.has([
         PermissionFlagsBits.ViewChannel,
         PermissionFlagsBits.SendMessages,
         PermissionFlagsBits.EmbedLinks
