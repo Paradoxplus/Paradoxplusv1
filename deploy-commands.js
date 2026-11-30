@@ -47,6 +47,8 @@ const commands = [
     .addSubcommand(sc=>sc.setName("transcript").setDescription("Export the ticket conversation as a text file.")),
   new SlashCommandBuilder().setName("ticket-panel").setDescription("Publish the Exile AS 1.9+ ticket portal in a selected channel.")
     .addChannelOption(o=>o.setName("channel").setDescription("Text channel where the ticket panel should be posted").addChannelTypes(ChannelType.GuildText).setRequired(true)),
+  new SlashCommandBuilder().setName("delete").setDescription("Open the ELIXE owner-only protected deletion interface.")
+    .addSubcommand(sc => sc.setName("channel").setDescription("Select and confirm a channel deletion.")),
   new SlashCommandBuilder().setName("roles-reorder").setDescription("Open a drag-and-drop editor to reorder server roles."),
   new SlashCommandBuilder().setName("selfroles").setDescription("Publish the Elixe • As reaction-based self-role panel.")
     .addChannelOption(o => o.setName("channel").setDescription("Text channel where members can choose self-roles").addChannelTypes(ChannelType.GuildText).setRequired(true)),
@@ -482,7 +484,7 @@ const commands = [
       .addStringOption(o=>o.setName("channel_id").setDescription("Channel ID to export").setRequired(true))
       .addBooleanOption(o=>o.setName("deleted_only").setDescription("Only include messages that were deleted"))),
 
-].filter(command => ["strikes","remove-strike","strike","warn","warnings","clear-warnings","lock","unlock","slowmode","nickname","role-add","role-remove","modstats","unban","voice-mute","voice-unmute","disconnect","kick","ban","timeout","untimeout","purge","modlog","case","case-reason","note","notes","clear-notes","softban","purge-user","purge-bots","purge-links","purge-invites","purge-attachments","purge-embeds","purge-mentions","purge-stickers","purge-contains","hide","show","voice-deafen","voice-undeafen","move-member","nick-reset","banlist","slowmode-off","unwarn","clear-reactions","set-topic","contentguard","bot","owner","antinuke","recovery"].includes(command.name)).map(c => c.toJSON());
+].filter(command => ["strikes","remove-strike","strike","warn","warnings","clear-warnings","lock","unlock","slowmode","nickname","role-add","role-remove","modstats","unban","voice-mute","voice-unmute","disconnect","kick","ban","timeout","untimeout","purge","modlog","case","case-reason","note","notes","clear-notes","softban","purge-user","purge-bots","purge-links","purge-invites","purge-attachments","purge-embeds","purge-mentions","purge-stickers","purge-contains","hide","show","voice-deafen","voice-undeafen","move-member","nick-reset","banlist","slowmode-off","unwarn","clear-reactions","set-topic","contentguard","bot","owner","antinuke","recovery","delete"].includes(command.name)).map(c => c.toJSON());
 
 const token = process.env.DISCORD_TOKEN;
 const clientId = process.env.CLIENT_ID;
