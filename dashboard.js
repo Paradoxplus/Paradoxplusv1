@@ -77,6 +77,16 @@ export function startDashboard({client,getGuildConfig,saveDatabase,getReliabilit
 
  const server=http.createServer(async(req,res)=>{
   try {
+   // Browser dashboard mutations must originate from this exact HTTPS host.
+   // Customer-portal routes apply the same check in their own handler.
+   if(req.method==="POST"){
+    const origin=req.headers.origin,host=req.headers.host;
+    if(!origin||!host)return json(res,403,{error:"A same-origin request is required."});
+    try{
+     const parsed=new URL(origin),forwarded=String(req.headers["x-forwarded-proto"]||"https").split(",")[0].trim();
+     if(parsed.host!==host||parsed.protocol!==forwarded+":")return json(res,403,{error:"Invalid request origin."});
+    }catch{return json(res,403,{error:"Invalid request origin."});}
+   }
    const url=new URL(req.url,"http://localhost"), cookie=cookies(req.headers.cookie);
    if(await customerPortal.handle(req,res,url))return;
    if(req.method==="GET"&&url.pathname==="/admin"){
@@ -129,10 +139,15 @@ export function startDashboard({client,getGuildConfig,saveDatabase,getReliabilit
     if(!access)return json(res,403,{error:"Editor link expired. Run /roles-reorder again in Discord."});
     const guild=client.guilds.cache.get(access.guildId);
     if(!guild)return json(res,503,{error:"Elixe is not connected to that server right now."});
+    // A signed link is not a permanent permission grant: re-check the issuer on every use.
+    const editor=await guild.members.fetch(access.userId).catch(()=>null);
+    if(!editor)return json(res,403,{error:"The Discord account that created this editor link is no longer in the server."});
+    if(editor.id!==guild.ownerId&&!editor.permissions.has(PermissionFlagsBits.ManageRoles))return json(res,403,{error:"Your Manage Roles permission is no longer available."});
     const bot=await guild.members.fetchMe();
     if(!bot.permissions.has(PermissionFlagsBits.ManageRoles))return json(res,403,{error:"Elixe needs Manage Roles permission."});
     await guild.roles.fetch();
-    const movable=guild.roles.cache.filter(role=>role.id!==guild.id&&!role.managed&&role.editable&&role.position<bot.roles.highest.position).sort((a,b)=>b.position-a.position);
+    // The editor may only reorder roles below BOTH the bot and the requesting user.
+    const movable=guild.roles.cache.filter(role=>role.id!==guild.id&&!role.managed&&role.editable&&role.position<bot.roles.highest.position&&role.position<editor.roles.highest.position).sort((a,b)=>b.position-a.position);
     if(req.method==="GET"){
      return json(res,200,{guildName:guild.name,botHighest:bot.roles.highest.name,roles:movable.map(role=>({id:role.id,name:role.name,color:role.hexColor,position:role.position}))});
     }
