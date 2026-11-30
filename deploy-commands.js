@@ -503,15 +503,18 @@ try {
   // Register globally so subscribed customer servers receive the command set.
   // Keep a guild-scoped copy on the original server for immediate availability
   // while Discord propagates the global command update.
+  const globalCommands = commands.filter(command =>
+    ["antinuke", "bot", "owner", "contentguard", "recovery"].includes(command.name)
+  );
   const routes = [
-    { route: Routes.applicationCommands(clientId), label: "global application" },
-    { route: Routes.applicationGuildCommands(clientId, primaryGuildId), label: "primary guild" }
+    { route: Routes.applicationCommands(clientId), label: "global customer security", body: globalCommands },
+    { route: Routes.applicationGuildCommands(clientId, primaryGuildId), label: "primary guild", body: commands }
   ];
-  const expectedNames = commands.map(command => command.name).sort();
 
   for (const target of routes) {
-    console.log(`[COMMANDS] Registering ${commands.length} commands for ${target.label}.`);
-    const submitted = await rest.put(target.route, { body: commands });
+    const expectedNames = target.body.map(command => command.name).sort();
+    console.log(`[COMMANDS] Registering ${target.body.length} commands for ${target.label}.`);
+    const submitted = await rest.put(target.route, { body: target.body });
     if (!Array.isArray(submitted)) throw new Error("Discord registration response was not an array for " + target.label + ".");
     const fetched = await rest.get(target.route);
     if (!Array.isArray(fetched)) throw new Error("Discord command verification response was not an array for " + target.label + ".");
@@ -519,8 +522,8 @@ try {
     const missingNames = expectedNames.filter((name, index) => actualNames[index] !== name);
     const unexpectedNames = actualNames.filter(name => !expectedNames.includes(name));
     console.log(`[COMMANDS] ${target.label}: accepted ${submitted.length}; verification returned ${fetched.length}.`);
-    if (fetched.length !== commands.length || missingNames.length > 0 || unexpectedNames.length > 0) {
-      throw new Error("Command verification mismatch for " + target.label + ": expected " + commands.length + ", received " + fetched.length + ".");
+    if (fetched.length !== target.body.length || missingNames.length > 0 || unexpectedNames.length > 0) {
+      throw new Error("Command verification mismatch for " + target.label + ": expected " + target.body.length + ", received " + fetched.length + ".");
     }
     console.log(`[COMMANDS] VERIFIED: all ${fetched.length} commands are stored for ${target.label}.`);
   }
