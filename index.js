@@ -7190,6 +7190,12 @@ async function shutdownBot(signal) {
 process.once("SIGTERM", () => { void shutdownBot("SIGTERM"); });
 process.once("SIGINT", () => { void shutdownBot("SIGINT"); });
 
+let lastLeaseLogState = null;
+function logLeaseState(state, message) {
+  if (lastLeaseLogState !== state) console.log(message);
+  lastLeaseLogState = state;
+}
+
 async function acquireBotLeaseAndStart() {
   if (!isRecruitmentDatabaseReady()) {
     throw new Error("[Failover] Shared PostgreSQL is required. Refusing to start without the Neon database.");
@@ -7200,7 +7206,7 @@ async function acquireBotLeaseAndStart() {
       if (IS_PRIMARY_INSTANCE) {
         await announcePrimaryPresence(BOT_PRIMARY_INSTANCE_LABEL);
       } else if (await isPrimaryPresenceFresh(BOT_PRIMARY_INSTANCE_LABEL, 15000)) {
-        console.log("[Failover] STANDBY — Railway primary is present; waiting for its lease.");
+        logLeaseState("standby", "[Failover] STANDBY — Railway primary is present; waiting for its lease.");
         await wait(5000);
         continue;
       }
@@ -7213,12 +7219,12 @@ async function acquireBotLeaseAndStart() {
     }
 
     if (!activeBotLease) {
-      console.log("[Failover] STANDBY — another host owns the Discord gateway lease. Retrying in 5 seconds.");
+      logLeaseState("standby", "[Failover] STANDBY — another host owns the Discord gateway lease. Retrying every 5 seconds.");
       await wait(5000);
       continue;
     }
 
-    console.log("[Failover] ACTIVE — this host owns the Discord gateway lease (epoch " + activeBotLease.epoch + ").");
+    logLeaseState("active", "[Failover] ACTIVE — this host owns the Discord gateway lease (epoch " + activeBotLease.epoch + ").");
     try {
       await client.login(TOKEN);
       const result = await startBotLeaseHeartbeat();
