@@ -928,9 +928,10 @@ async function inspectMassMessageDelete(messages) {
   }
   if (isAntiNukeTrustedActor(guild, executorId)) return;
   const now = Date.now();
-  const recent = (antiNukeMassDeleteWindows.get(executorId) || []).filter(item => now - item.at <= 60000);
+  const actorKey = guild.id + ":" + executorId;
+  const recent = (antiNukeMassDeleteWindows.get(actorKey) || []).filter(item => now - item.at <= 60000);
   recent.push({ at: now, count: messages.size, channelId: channel.id });
-  antiNukeMassDeleteWindows.set(executorId, recent);
+  antiNukeMassDeleteWindows.set(actorKey, recent);
   await notifyAntiNukeOwner(guild,
     "Mass message deletion detected. Actor: <@" + executorId + ">. Deleted: " + messages.size +
     " messages. Channel: <#" + channel.id + ">. Bulk-delete events by this actor in the last minute: " + recent.length +
@@ -1010,7 +1011,7 @@ client.on(Events.MessageCreate, async message => {
 // Channel deletion recovery: trusted status never exempts a human actor.
 const elixeIntentionalChannelDeletes = new Set();
 registerAntiNukeEvent(Events.GuildRoleCreate, "Role creation", async role => {
-  void syncRankRoles(role.guild).catch(error => console.error("Role-create auto-sync failed:", error));
+  if (role.guild.id === ANTI_NUKE_GUILD_ID) void syncRankRoles(role.guild).catch(error => console.error("Role-create auto-sync failed:", error));
 
   const entry = await findRecentAuditExecutor(role.guild, AuditLogEvent.RoleCreate, role.id, 30000);
   if (!entry?.executorId) {
@@ -1416,7 +1417,7 @@ const ownerProtectionLocks = new Set();
 const ownerSelfRoleRemovalAllowlist = new Set();
 
 registerAntiNukeEvent(Events.GuildMemberUpdate, "Owner protection", async (oldMember, newMember) => {
-  if (!isRoleProtectedUser(newMember.id)) return;
+  if (newMember.guild.id !== ANTI_NUKE_GUILD_ID || !isRoleProtectedUser(newMember.id)) return;
   const config = getGuildConfig(newMember.guild.id);
   // Protect every ordinary role on the configured bot owner, not only rank roles.
   // Discord-managed roles and @everyone cannot be restored through the bot.
@@ -2022,7 +2023,7 @@ registerAntiNukeEvent(Events.ChannelDelete, "Channel deletion / recovery", chann
 });
 
 registerAntiNukeEvent(Events.GuildRoleDelete, "Role deletion", async role => {
-  void syncRankRoles(role.guild).catch(error => console.error("Role-delete auto-sync failed:", error));
+  if (role.guild.id === ANTI_NUKE_GUILD_ID) void syncRankRoles(role.guild).catch(error => console.error("Role-delete auto-sync failed:", error));
 
   // Detect rapid deletion of multiple roles, not just deletion of the Core role.
   const roleDeleteEntry = await findRecentAuditExecutor(role.guild, AuditLogEvent.RoleDelete, role.id, 30000);
@@ -2412,7 +2413,6 @@ async function backupGuildStickers(guild, reason = "scheduled") {
   return records.length;
 }
 
-const EMOJI_BACKUP_ALERT_STATE_PATH = path.join(DATA_DIR, "emoji-backup-alert-state.json");
 const EMOJI_BACKUP_ALERT_COOLDOWN_MS = 6 * 60 * 60 * 1000;
 
 async function backupGuildEmojis(guild, reason = "scheduled") {
@@ -2420,11 +2420,12 @@ async function backupGuildEmojis(guild, reason = "scheduled") {
   const emojis = await guild.emojis.fetch();
   const backupDir = path.join(DATA_DIR, "emoji-backups", guild.id);
   await fs.mkdir(backupDir, { recursive: true });
+  const alertStatePath = path.join(backupDir, "alert-state.json");
   const records = [];
   const failedEmojis = [];
   let alertState = { lastAlertAt: 0 };
   try {
-    alertState = JSON.parse(await fs.readFile(EMOJI_BACKUP_ALERT_STATE_PATH, "utf8"));
+    alertState = JSON.parse(await fs.readFile(alertStatePath, "utf8"));
     if (!Number.isFinite(alertState.lastAlertAt)) alertState = { lastAlertAt: 0 };
   } catch {
     // A missing state file means no alert has been sent yet.
@@ -2491,9 +2492,9 @@ async function backupGuildEmojis(guild, reason = "scheduled") {
   if (failedEmojis.length && Date.now() - alertState.lastAlertAt >= EMOJI_BACKUP_ALERT_COOLDOWN_MS) {
     alertState.lastAlertAt = Date.now();
     alertState.failedEmojiIds = failedEmojis.map(item => item.id);
-    const tempStatePath = EMOJI_BACKUP_ALERT_STATE_PATH + ".tmp";
+    const tempStatePath = alertStatePath + ".tmp";
     await fs.writeFile(tempStatePath, JSON.stringify(alertState, null, 2), "utf8");
-    await fs.rename(tempStatePath, EMOJI_BACKUP_ALERT_STATE_PATH);
+    await fs.rename(tempStatePath, alertStatePath);
     const summary = failedEmojis.slice(0, 10).map(item =>
       item.name + " (" + item.id + "): " + item.error
     ).join("\n");
