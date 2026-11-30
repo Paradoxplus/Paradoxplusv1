@@ -1763,6 +1763,7 @@ async function inspectChannelPermissionEscalation(oldChannel, newChannel) {
   }
   if (!changedTargets.length) return;
 
+  const changedTargetIds = new Set(changedTargets.map(change => change.targetId));
   let entry = null;
   for (const type of [
     AuditLogEvent.ChannelOverwriteUpdate,
@@ -1770,9 +1771,10 @@ async function inspectChannelPermissionEscalation(oldChannel, newChannel) {
     AuditLogEvent.ChannelOverwriteDelete
   ]) {
     try {
-      const logs = await newChannel.guild.fetchAuditLogs({ type, limit: 10 });
+      const logs = await newChannel.guild.fetchAuditLogs({ type, limit: 20 });
       entry = [...logs.entries.values()].find(item =>
         item.executorId &&
+        changedTargetIds.has(item.targetId) &&
         item.extra?.channel?.id === newChannel.id &&
         Date.now() - item.createdTimestamp >= 0 &&
         Date.now() - item.createdTimestamp <= 15000
@@ -1784,32 +1786,41 @@ async function inspectChannelPermissionEscalation(oldChannel, newChannel) {
   }
 
   const executorId = entry?.executorId ?? null;
-  if (!executorId) {
-    await notifyAntiNukeOwner(newChannel.guild,
-      "A channel overwrite granted dangerous permissions, but the audit-log actor could not be identified. No automatic rollback was attempted. Channel: " +
-      newChannel.name + " (" + newChannel.id + "). Review the audit log immediately.");
-    return;
-  }
-  if (isAntiNukeTrustedActor(newChannel.guild, executorId)) return;
+  if (executorId && isAntiNukeTrustedActor(newChannel.guild, executorId)) return;
 
+  // Restore only the dangerous overwrite bits that changed. Never replace the
+  // whole overwrite object: that could erase unrelated edits made concurrently.
   for (const change of changedTargets) {
     try {
-      if (change.previous) {
-        await newChannel.permissionOverwrites.edit(change.targetId, {
-          allow: change.previous.allow.bitfield,
-          deny: change.previous.deny.bitfield
-        }, "Elixe • As anti-nuke: revert unauthorized dangerous channel permission escalation");
-      } else {
-        await newChannel.permissionOverwrites.delete(change.targetId,
-          "Elixe • As anti-nuke: remove unauthorized dangerous channel permission overwrite");
+      const restore = {};
+      for (const permission of change.granted) {
+        const flagName = Object.entries(PermissionFlagsBits).find(([, value]) => value === permission)?.[0];
+        if (!flagName) continue;
+        restore[flagName] = change.previous?.allow.has(permission)
+          ? true
+          : change.previous?.deny.has(permission)
+            ? false
+            : null;
+      }
+      if (Object.keys(restore).length) {
+        await newChannel.permissionOverwrites.edit(change.targetId, restore,
+          "Elixe • As anti-nuke: restore previous state of dangerous channel permission bits");
       }
     } catch (error) {
-      console.error("[ANTI-NUKE] Failed to revert channel overwrite:", newChannel.id, change.targetId, error);
+      console.error("[ANTI-NUKE] Failed to surgically revert channel overwrite:", newChannel.id, change.targetId, error);
       await notifyAntiNukeOwner(newChannel.guild,
-        "Could not revert a dangerous channel permission overwrite. Channel: " + newChannel.name +
-        "; target: " + change.targetId + "; actor: <@" + executorId + ">.");
+        "Could not revert dangerous permission bits on a channel overwrite. Channel: " + newChannel.name +
+        "; target: " + change.targetId + "; actor: " + (executorId ? "<@" + executorId + ">" : "unknown") + ".");
     }
   }
+
+  if (!executorId) {
+    await notifyAntiNukeOwner(newChannel.guild,
+      "A channel overwrite granted dangerous permissions, but the audit-log actor could not be identified. Elixe reverted only the newly granted dangerous permission bits. Channel: " +
+      newChannel.name + " (" + newChannel.id + "). Review the audit log.");
+    return;
+  }
+
   await punishAntiNukeExecutor(newChannel.guild, executorId,
     "granting dangerous channel permissions in " + newChannel.name);
 }
