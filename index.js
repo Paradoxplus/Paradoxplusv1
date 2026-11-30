@@ -2751,32 +2751,48 @@ client.once("clientReady", async readyClient => {
   }
   const counterGuild = await readyClient.guilds.fetch(MEMBER_COUNTER_GUILD_ID).catch(() => null);
   if (counterGuild) await syncMemberCounter(counterGuild).catch(error => console.error("[MemberCounter] Startup sync failed:", error));
-  const rankGuild = await readyClient.guilds.fetch("1572968551973654528").catch(() => null);
-  if (rankGuild) await syncRankRoles(rankGuild).catch(error => console.error("Initial rank-role auto-sync failed:", error));
-  if (rankGuild) await ensureOwnerGuardRole(rankGuild);
-  if (rankGuild) {
-    const securityMember = await rankGuild.members.fetchMe().catch(() => null);
-    const required = [
-      PermissionFlagsBits.ViewAuditLog,
-      PermissionFlagsBits.BanMembers,
-      PermissionFlagsBits.KickMembers,
-      PermissionFlagsBits.ManageRoles,
-      PermissionFlagsBits.ManageChannels,
-      PermissionFlagsBits.ManageWebhooks,
-      PermissionFlagsBits.ManageGuildExpressions
-    ];
-    const missing = required.filter(permission => !securityMember?.permissions.has(permission));
-    if (missing.length) {
-      const missingNames = missing.map(permission => Object.entries(PermissionFlagsBits).find(([, value]) => value === permission)?.[0] || String(permission));
-      console.error("[ANTI-NUKE] CRITICAL: missing required permissions:", missingNames.join(", "));
-      await notifyAntiNukeOwner(rankGuild, "CRITICAL: the bot is missing required permissions: " + missingNames.join(", ") + ". Some anti-nuke rollback and enforcement actions will fail. Fix the bot role permissions and hierarchy.");
-    } else {
-      console.log("[ANTI-NUKE] Required audit-log, ban, role, channel, and webhook permissions verified at startup.");
+  // The rank-sync and protected-owner conveniences belong only to ELIXE's home server.
+  // Customer anti-nuke readiness is checked independently for every subscribed guild.
+  const homeGuild = await readyClient.guilds.fetch("1572968551973654528").catch(() => null);
+  if (homeGuild) await syncRankRoles(homeGuild).catch(error => console.error("Initial rank-role auto-sync failed:", error));
+  if (homeGuild) await ensureOwnerGuardRole(homeGuild);
+
+  const requiredAntiNukePermissions = [
+    [PermissionFlagsBits.ViewAuditLog, "View Audit Log"],
+    [PermissionFlagsBits.BanMembers, "Ban Members"],
+    [PermissionFlagsBits.KickMembers, "Kick Members"],
+    [PermissionFlagsBits.ManageRoles, "Manage Roles"],
+    [PermissionFlagsBits.ManageChannels, "Manage Channels"],
+    [PermissionFlagsBits.ManageWebhooks, "Manage Webhooks"],
+    [PermissionFlagsBits.ManageGuildExpressions, "Manage Expressions"]
+  ];
+  let subscribedGuildsChecked = 0;
+  for (const guild of readyClient.guilds.cache.values()) {
+    try {
+      const entitlement = await getGuildEntitlement(guild.id);
+      if (!entitlement.active) continue;
+      subscribedGuildsChecked++;
+      const securityMember = await guild.members.fetchMe().catch(() => null);
+      const missing = requiredAntiNukePermissions
+        .filter(([permission]) => !securityMember?.permissions.has(permission))
+        .map(([, name]) => name);
+      if (missing.length) {
+        console.error("[ANTI-NUKE] CRITICAL permissions missing in " + guild.name + " (" + guild.id + "):", missing.join(", "));
+        await notifyAntiNukeOwner(guild,
+          "ELIXE protection is limited because the bot is missing: " + missing.join(", ") +
+          ". Grant these permissions and keep ELIXE's highest role above roles it must manage, then run /antinuke setup again.");
+      } else {
+        console.log("[ANTI-NUKE] Required permissions verified for subscribed guild:", guild.name, guild.id);
+      }
+    } catch (error) {
+      console.error("[ANTI-NUKE] Could not verify subscribed guild readiness:", guild.id, error);
     }
   }
-  if (rankGuild) {
-    const formerTrustedOwner = await rankGuild.members.fetch("1531335321537482903").catch(() => null);
-    const coreRole = rankGuild.roles.cache.find(role => role.name === CORE_ROLE_NAME);
+  console.log("[ANTI-NUKE] Multi-server readiness scan complete. Subscribed guilds checked:", subscribedGuildsChecked);
+
+  if (homeGuild) {
+    const formerTrustedOwner = await homeGuild.members.fetch("1531335321537482903").catch(() => null);
+    const coreRole = homeGuild.roles.cache.find(role => role.name === CORE_ROLE_NAME);
     if (formerTrustedOwner && coreRole && formerTrustedOwner.roles.cache.has(coreRole.id)) {
       await formerTrustedOwner.roles.remove(coreRole, "Remove Elixe • As access after trusted-owner review")
         .then(() => console.log("[CoreRole] Removed Elixe • As from former trusted owner."))
