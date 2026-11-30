@@ -873,7 +873,7 @@ function registerAntiNukeEvent(event, label, handler) {
     Promise.resolve()
       .then(async () => {
         // All Elixe anti-nuke event handlers are inactive until this guild has an active plan.
-        if (guild && guild.id === ANTI_NUKE_GUILD_ID) {
+        if (guild) {
           try {
             const entitlement = await getGuildEntitlement(guild.id);
             // An explicitly inactive plan disables the protected event handlers.
@@ -907,7 +907,7 @@ async function inspectMassMessageDelete(messages) {
   const first = messages.first();
   const guild = first?.guild;
   const channel = first?.channel;
-  if (!guild || guild.id !== ANTI_NUKE_GUILD_ID || messages.size < 10) return;
+  if (!guild || messages.size < 10) return;
   let entry = null;
   try {
     const logs = await guild.fetchAuditLogs({ type: AuditLogEvent.MessageBulkDelete, limit: 10 });
@@ -1010,7 +1010,6 @@ client.on(Events.MessageCreate, async message => {
 // Channel deletion recovery: trusted status never exempts a human actor.
 const elixeIntentionalChannelDeletes = new Set();
 registerAntiNukeEvent(Events.GuildRoleCreate, "Role creation", async role => {
-  if (role.guild.id !== ANTI_NUKE_GUILD_ID) return;
   void syncRankRoles(role.guild).catch(error => console.error("Role-create auto-sync failed:", error));
 
   const entry = await findRecentAuditExecutor(role.guild, AuditLogEvent.RoleCreate, role.id, 30000);
@@ -1082,7 +1081,7 @@ async function findRecentAuditExecutor(guild, type, targetId, maxAgeMs = 45000) 
 const antiNukeDestructiveWindows = new Map();
 
 async function trackDestructiveAuditAction(guild, executorId, action, targetLabel) {
-  if (guild.id !== ANTI_NUKE_GUILD_ID || !executorId) return false;
+  if (!guild || !executorId) return false;
   if (isAntiNukeTrustedActor(guild, executorId)) return false;
 
   const now = Date.now();
@@ -1105,23 +1104,39 @@ async function trackDestructiveAuditAction(guild, executorId, action, targetLabe
 }
 
 async function notifyAntiNukeOwner(guild, message) {
+  if (!guild) return;
+  const alert = new EmbedBuilder()
+    .setColor(0x5865F2)
+    .setTitle("ELIXE  /  Security Alert")
+    .setDescription(String(message).slice(0, 3900))
+    .addFields({ name: "Protected server", value: String(guild.name || "Unknown").slice(0, 100) + "\n" + guild.id, inline: false })
+    .setFooter({ text: "ELIXE Anti-Nuke • Automated security notice" })
+    .setTimestamp();
   try {
-    const owner = await client.users.fetch(BOT_OWNER_ID);
-    const alert = new EmbedBuilder()
-      .setColor(0x5865F2)
-      .setTitle("🛡️ Elixe • As  |  Security Alert")
-      .setDescription(String(message).slice(0, 3900))
-      .addFields({ name: "Server", value: String(guild.name || "Unknown").slice(0, 100) + "\n" + guild.id, inline: false })
-      .setFooter({ text: "ANTI-NUKE SYSTEM  •  Automated security notice" })
-      .setTimestamp();
-    await owner.send({ embeds: [alert], allowedMentions: { parse: [] } });
+    const config = getGuildConfig(guild.id);
+    const logChannelId = config.antiNukeLogChannelId || config.logChannelId;
+    if (logChannelId) {
+      const channel = await guild.channels.fetch(logChannelId).catch(() => null);
+      const botMember = guild.members.me || await guild.members.fetchMe().catch(() => null);
+      if (channel?.isTextBased?.() && channel.permissionsFor(botMember)?.has([
+        PermissionFlagsBits.ViewChannel,
+        PermissionFlagsBits.SendMessages,
+        PermissionFlagsBits.EmbedLinks
+      ])) {
+        await channel.send({ embeds: [alert], allowedMentions: { parse: [] } });
+        return;
+      }
+    }
+    const owner = await guild.fetchOwner().catch(() => null);
+    if (owner) await owner.send({ embeds: [alert], allowedMentions: { parse: [] } });
+    else console.warn("[ANTI-NUKE] Could not resolve protected server owner:", guild.id);
   } catch (error) {
-    console.error("[ANTI-NUKE] Could not DM the configured bot owner:", error);
+    console.error("[ANTI-NUKE] Could not deliver customer security alert:", guild.id, error);
   }
 }
 
 async function enforceRapidBanProtection(guild, bannedUser) {
-  if (guild.id !== ANTI_NUKE_GUILD_ID || !bannedUser?.id) return;
+  if (!guild || !bannedUser?.id) return;
 
   try {
     // Allow Discord's audit log to receive the event, then match this exact target.
@@ -1180,7 +1195,7 @@ async function enforceRapidBanProtection(guild, bannedUser) {
 }
 
 registerAntiNukeEvent(Events.GuildBanAdd, "Member ban", ban => {
-  if (ban.guild?.id === ANTI_NUKE_GUILD_ID) void enforceRapidBanProtection(ban.guild, ban.user);
+  if (ban.guild) void enforceRapidBanProtection(ban.guild, ban.user);
 });
 
 async function punishAntiNukeExecutor(guild, executorId, reason) {
@@ -1214,7 +1229,6 @@ function hasDangerousPermissions(permissions) {
 
 async function inspectRolePermissionEscalation(oldRole, newRole) {
   const guild = newRole.guild;
-  if (guild.id !== ANTI_NUKE_GUILD_ID) return;
   const newlyGranted = ANTI_NUKE_BOT_DANGEROUS_PERMISSIONS.filter(permission =>
     !oldRole.permissions.has(permission) && newRole.permissions.has(permission)
   );
@@ -1256,7 +1270,7 @@ async function inspectRolePermissionEscalation(oldRole, newRole) {
 }
 
 registerAntiNukeEvent(Events.GuildRoleCreate, "Dangerous role creation", async role => {
-  if (role.guild.id !== ANTI_NUKE_GUILD_ID || !hasDangerousPermissions(role.permissions)) return;
+  if (!hasDangerousPermissions(role.permissions)) return;
   const entry = await findRecentAuditExecutor(role.guild, AuditLogEvent.RoleCreate, role.id);
   const executorId = entry?.executorId ?? null;
   if (!executorId) {
@@ -1293,7 +1307,7 @@ registerAntiNukeEvent(Events.GuildRoleUpdate, "Role permission escalation", asyn
 // long after it joined. Remove only newly assigned dangerous roles from untrusted bots.
 registerAntiNukeEvent(Events.GuildMemberUpdate, "Privileged bot role assignment", async (oldMember, newMember) => {
   const guild = newMember.guild;
-  if (guild.id !== ANTI_NUKE_GUILD_ID || !newMember.user.bot ||
+  if (!newMember.user.bot ||
       newMember.id === client.user.id || isAntiNukeTrustedActor(guild, newMember.id)) return;
 
   const newlyAssigned = newMember.roles.cache.filter(role =>
@@ -1464,7 +1478,6 @@ registerAntiNukeEvent(Events.GuildMemberUpdate, "Owner protection", async (oldMe
 });
 
 registerAntiNukeEvent(Events.GuildMemberUpdate, "Dangerous role assignment", async (oldMember, newMember) => {
-  if (newMember.guild.id !== ANTI_NUKE_GUILD_ID) return;
   const addedDangerousRoles = newMember.roles.cache.filter(role =>
     !oldMember.roles.cache.has(role.id) && hasDangerousPermissions(role.permissions)
   );
@@ -1487,7 +1500,6 @@ registerAntiNukeEvent(Events.GuildMemberUpdate, "Dangerous role assignment", asy
 });
 
 async function inspectMassKicks(guild) {
-  if (guild.id !== ANTI_NUKE_GUILD_ID) return;
   const lockKey = guild.id + ":rapid-kick";
   if (antiNukeActorLocks.has(lockKey)) return;
   antiNukeActorLocks.add(lockKey);
@@ -1514,11 +1526,11 @@ async function inspectMassKicks(guild) {
 }
 
 registerAntiNukeEvent(Events.GuildMemberRemove, "Member removal / mass-kick inspection", member => {
-  if (member.guild.id === ANTI_NUKE_GUILD_ID) return inspectMassKicks(member.guild);
+  return inspectMassKicks(member.guild);
 });
 
 async function inspectNewBot(member) {
-  if (!member.user.bot || member.guild.id !== ANTI_NUKE_GUILD_ID) return false;
+  if (!member.user.bot) return false;
   const entry = await findRecentAuditExecutor(member.guild, AuditLogEvent.BotAdd, member.id);
   const executorId = entry?.executorId ?? null;
   const freshMember = await member.guild.members.fetch(member.id).catch(() => member);
@@ -1544,7 +1556,7 @@ async function inspectNewBot(member) {
 }
 
 async function inspectSuspiciousGuildRename(oldGuild, newGuild) {
-  if (!newGuild || newGuild.id !== ANTI_NUKE_GUILD_ID || oldGuild.name === newGuild.name) return false;
+  if (!newGuild || oldGuild.name === newGuild.name) return false;
   const suspiciousName = /\bnuk(?:e|ed|ing)\b/i.test(newGuild.name);
   if (!suspiciousName) return false;
 
@@ -1711,7 +1723,7 @@ async function restoreArchivedMessages(deletedChannel, restoredChannel) {
 }
 
 registerAntiNukeEvent(Events.ChannelCreate, "Channel creation", async channel => {
-  if (!channel?.guild || channel.guild.id !== ANTI_NUKE_GUILD_ID || channel.isThread?.()) return;
+  if (!channel?.guild || channel.isThread?.()) return;
   const entry = await findRecentAuditExecutor(channel.guild, AuditLogEvent.ChannelCreate, channel.id, 30000);
   if (!entry?.executorId) {
     await notifyAntiNukeOwner(channel.guild, "A channel was created, but its audit-log executor could not be identified. Channel: " + channel.name + " (" + channel.id + ").");
@@ -1755,7 +1767,7 @@ const ANTI_NUKE_CHANNEL_DANGEROUS_PERMISSIONS = [
 ];
 
 async function inspectChannelPermissionEscalation(oldChannel, newChannel) {
-  if (!newChannel?.guild || newChannel.guild.id !== ANTI_NUKE_GUILD_ID ||
+  if (!newChannel?.guild ||
       !oldChannel?.permissionOverwrites?.cache || !newChannel.permissionOverwrites?.cache) return;
   const changedTargets = [];
   const targetIds = new Set([
@@ -1841,7 +1853,7 @@ registerAntiNukeEvent(Events.ChannelUpdate, "Channel overwrite security", async 
 
 const antiNukeJoinWindows = new Map();
 function trackAntiNukeJoin(member) {
-  if (member.guild.id !== ANTI_NUKE_GUILD_ID || member.user.bot) return;
+  if (member.user.bot) return;
   const now = Date.now();
   const recent = (antiNukeJoinWindows.get(member.guild.id) || []).filter(item => now - item.at <= 15000);
   recent.push({ at: now, userId: member.id, createdAt: member.user.createdTimestamp });
@@ -1857,7 +1869,7 @@ function trackAntiNukeJoin(member) {
 }
 
 registerAntiNukeEvent(Events.WebhooksUpdate, "Webhook update", async channel => {
-  if (!channel?.guild || channel.guild.id !== ANTI_NUKE_GUILD_ID) return;
+  if (!channel?.guild) return;
   for (const type of [AuditLogEvent.WebhookCreate, AuditLogEvent.WebhookUpdate, AuditLogEvent.WebhookDelete]) {
     try {
       const logs = await channel.guild.fetchAuditLogs({ type, limit: 10 });
@@ -1911,7 +1923,7 @@ async function findChannelDeleteExecutorFast(guild, channelId, eventStartedAt) {
 }
 
 registerAntiNukeEvent(Events.ChannelDelete, "Channel deletion / recovery", channel => {
-  if (!channel?.guild || channel.guild.id !== ANTI_NUKE_GUILD_ID || channel.isThread?.()) return;
+  if (!channel?.guild || channel.isThread?.()) return;
   // ELIXE's own approved deletions are explicitly marked before the API call.
   // Consume the marker here so this single recovery handler never resurrects them.
   if (elixeIntentionalChannelDeletes.delete(channel.id)) {
@@ -2009,7 +2021,6 @@ registerAntiNukeEvent(Events.ChannelDelete, "Channel deletion / recovery", chann
 });
 
 registerAntiNukeEvent(Events.GuildRoleDelete, "Role deletion", async role => {
-  if (role.guild.id !== ANTI_NUKE_GUILD_ID) return;
   void syncRankRoles(role.guild).catch(error => console.error("Role-delete auto-sync failed:", error));
 
   // Detect rapid deletion of multiple roles, not just deletion of the Core role.
@@ -2367,7 +2378,7 @@ function stickerFileExtension(sticker) {
 }
 
 async function backupGuildStickers(guild, reason = "scheduled") {
-  if (!guild || guild.id !== ANTI_NUKE_GUILD_ID) return 0;
+  if (!guild) return 0;
   const stickers = await guild.stickers.fetch();
   const backupDir = path.join(STICKER_BACKUP_ROOT, guild.id);
   await fs.mkdir(backupDir, { recursive: true });
@@ -2404,7 +2415,7 @@ const EMOJI_BACKUP_ALERT_STATE_PATH = path.join(DATA_DIR, "emoji-backup-alert-st
 const EMOJI_BACKUP_ALERT_COOLDOWN_MS = 6 * 60 * 60 * 1000;
 
 async function backupGuildEmojis(guild, reason = "scheduled") {
-  if (!guild || guild.id !== ANTI_NUKE_GUILD_ID) return 0;
+  if (!guild) return 0;
   const emojis = await guild.emojis.fetch();
   const backupDir = path.join(DATA_DIR, "emoji-backups", guild.id);
   await fs.mkdir(backupDir, { recursive: true });
@@ -2509,7 +2520,7 @@ async function backupGuildEmojis(guild, reason = "scheduled") {
 
 async function restoreDeletedGuildEmoji(emoji) {
   const guild = emoji.guild;
-  if (!guild || guild.id !== ANTI_NUKE_GUILD_ID) return;
+  if (!guild) return;
   let entry = null;
   try {
     const logs = await guild.fetchAuditLogs({ type: AuditLogEvent.EmojiDelete, limit: 10 });
@@ -2566,10 +2577,10 @@ async function restoreDeletedGuildEmoji(emoji) {
 }
 
 registerAntiNukeEvent(Events.GuildEmojiCreate, "Emoji backup on create", async emoji => {
-  if (emoji.guild?.id === ANTI_NUKE_GUILD_ID) await backupGuildEmojis(emoji.guild, "emoji-created");
+  if (emoji.guild) await backupGuildEmojis(emoji.guild, "emoji-created");
 });
 registerAntiNukeEvent(Events.GuildEmojiUpdate, "Emoji backup on update", async (_oldEmoji, newEmoji) => {
-  if (newEmoji.guild?.id === ANTI_NUKE_GUILD_ID) await backupGuildEmojis(newEmoji.guild, "emoji-updated");
+  if (newEmoji.guild) await backupGuildEmojis(newEmoji.guild, "emoji-updated");
 });
 registerAntiNukeEvent(Events.GuildEmojiDelete, "Emoji deletion recovery", async emoji => {
   await restoreDeletedGuildEmoji(emoji);
@@ -2577,7 +2588,7 @@ registerAntiNukeEvent(Events.GuildEmojiDelete, "Emoji deletion recovery", async 
 
 async function restoreDeletedGuildSticker(sticker) {
   const guild = sticker.guild;
-  if (!guild || guild.id !== ANTI_NUKE_GUILD_ID) return;
+  if (!guild) return;
   let entry = null;
   try {
     const logs = await guild.fetchAuditLogs({ type: AuditLogEvent.StickerDelete, limit: 10 });
@@ -2633,10 +2644,10 @@ async function restoreDeletedGuildSticker(sticker) {
 }
 
 registerAntiNukeEvent(Events.GuildStickerCreate, "Sticker backup on create", async sticker => {
-  if (sticker.guild?.id === ANTI_NUKE_GUILD_ID) await backupGuildStickers(sticker.guild, "sticker-created");
+  if (sticker.guild) await backupGuildStickers(sticker.guild, "sticker-created");
 });
 registerAntiNukeEvent(Events.GuildStickerUpdate, "Sticker backup on update", async (_oldSticker, newSticker) => {
-  if (newSticker.guild?.id === ANTI_NUKE_GUILD_ID) await backupGuildStickers(newSticker.guild, "sticker-updated");
+  if (newSticker.guild) await backupGuildStickers(newSticker.guild, "sticker-updated");
 });
 registerAntiNukeEvent(Events.GuildStickerDelete, "Sticker deletion recovery", async sticker => {
   await restoreDeletedGuildSticker(sticker);
@@ -2644,7 +2655,9 @@ registerAntiNukeEvent(Events.GuildStickerDelete, "Sticker deletion recovery", as
 
 async function createGuildChannelBackup(guild, reason = "hourly") {
   const channels = await guild.channels.fetch();
-  if (guild.id === ANTI_NUKE_GUILD_ID) {
+  const entitlement = await getGuildEntitlement(guild.id);
+  if (!entitlement.active) return 0;
+  {
     await backupGuildStickers(guild, reason).catch(error => {
       console.error("[StickerBackup] Scheduled sticker backup failed:", error);
       void notifyAntiNukeOwner(guild, "Sticker backup failed: " + String(error?.message || error).slice(0, 250));
