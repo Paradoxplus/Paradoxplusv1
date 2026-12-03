@@ -143,7 +143,6 @@ const commands = [
   new SlashCommandBuilder().setName("userinfo").setDescription("View member info.")
     .addUserOption(o=>o.setName("member").setDescription("Member to inspect")),
   new SlashCommandBuilder().setName("serverinfo").setDescription("View server info."),
-  new SlashCommandBuilder().setName("subscription").setDescription("Check this server’s ELIXE subscription plan and expiry."),
   new SlashCommandBuilder().setName("modstats").setDescription("View moderation stats.")
     .setDefaultMemberPermissions(PermissionFlagsBits.ModerateMembers),
   new SlashCommandBuilder().setName("unban").setDescription("Unban a user by Discord ID.")
@@ -492,7 +491,7 @@ const commands = [
       .addStringOption(o=>o.setName("channel_id").setDescription("Channel ID to export").setRequired(true))
       .addBooleanOption(o=>o.setName("deleted_only").setDescription("Only include messages that were deleted"))),
 
-].filter(command => ["strikes","remove-strike","strike","warn","warnings","clear-warnings","lock","unlock","slowmode","nickname","role-add","role-remove","modstats","unban","voice-mute","voice-unmute","disconnect","kick","ban","timeout","untimeout","purge","modlog","case","case-reason","note","notes","clear-notes","softban","purge-user","purge-bots","purge-links","purge-invites","purge-attachments","purge-embeds","purge-mentions","purge-stickers","purge-contains","hide","show","voice-deafen","voice-undeafen","move-member","nick-reset","banlist","slowmode-off","unwarn","clear-reactions","set-topic","contentguard","bot","owner","antinuke","recovery","delete","afk"].includes(command.name)).map(c => c.toJSON());
+].filter(command => ["subscription","strikes","remove-strike","strike","warn","warnings","clear-warnings","lock","unlock","slowmode","nickname","role-add","role-remove","modstats","unban","voice-mute","voice-unmute","disconnect","kick","ban","timeout","untimeout","purge","modlog","case","case-reason","note","notes","clear-notes","softban","purge-user","purge-bots","purge-links","purge-invites","purge-attachments","purge-embeds","purge-mentions","purge-stickers","purge-contains","hide","show","voice-deafen","voice-undeafen","move-member","nick-reset","banlist","slowmode-off","unwarn","clear-reactions","set-topic","contentguard","bot","owner","antinuke","recovery","delete","afk"].includes(command.name)).map(c => c.toJSON());
 
 const token = process.env.DISCORD_TOKEN;
 const clientId = process.env.CLIENT_ID;
