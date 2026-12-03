@@ -1418,15 +1418,10 @@ registerAntiNukeEvent(Events.GuildMemberUpdate, "Owner protection", async (oldMe
   if (ownerProtectionLocks.has(lockKey)) return;
   ownerProtectionLocks.add(lockKey);
   try {
-    let entry = null;
     const auditType = newlyTimedOut ? AuditLogEvent.MemberUpdate : AuditLogEvent.MemberRoleUpdate;
-    for (let attempt = 0; attempt < 6 && !entry; attempt++) {
-      if (attempt) await new Promise(resolve => setTimeout(resolve, 650));
-      try {
-        const logs = await newMember.guild.fetchAuditLogs({ type: auditType, limit: 15 });
-        entry = logs.entries.find(item => item.targetId === newMember.id && Date.now() - item.createdTimestamp >= 0 && Date.now() - item.createdTimestamp <= 15000) || null;
-      } catch (error) { console.warn("[OwnerProtection] Audit lookup failed:", error.message); }
-    }
+    const entry = await findVerifiedAuditEntry(newMember.guild, auditType,
+      item => item.targetId === newMember.id, 15000,
+      { attempts: 6, retryDelayMs: 650, confirmDelayMs: 300 });
     if (newlyTimedOut && newMember.communicationDisabledUntilTimestamp) {
       await newMember.timeout(null, "Elixe • As owner protection: revert unauthorized timeout");
     }
@@ -1527,7 +1522,8 @@ async function inspectNewBot(member) {
   console.warn("[ANTI-NUKE] New bot joined:", { botId: member.id, executorId, dangerousPermissions: hasDangerousPermission });
   // Screen the bot itself regardless of who invited it. A trusted or compromised
   // inviter must never be able to smuggle a privileged bot past this check.
-  if (!hasDangerousPermission || member.id === client.user.id) return false;
+  if (!hasDangerousPermission || member.id === client.user.id ||
+      isAntiNukeTrustedActor(member.guild, member.id)) return false;
   try {
     await member.guild.members.ban(member.id, { reason: "Elixe • As anti-nuke: newly added bot had elevated server permissions" });
     console.error("[ANTI-NUKE] Removed newly added bot with elevated permissions:", member.id);
@@ -2142,25 +2138,12 @@ client.on(Events.GuildMemberUpdate, async (oldMember, newMember) => {
     if (coreRoleChecks.has(checkKey)) continue;
     coreRoleChecks.add(checkKey);
     try {
-      let executor = null;
-      for (let attempt = 0; attempt < 6 && !executor; attempt++) {
-        const logs = await newMember.guild.fetchAuditLogs({
-          type: AuditLogEvent.MemberRoleUpdate,
-          limit: 10
-        }).catch(error => {
-          console.warn("[CoreRoleGuard] Audit log lookup failed:", error.message);
-          return null;
-        });
-        const entry = logs?.entries.find(item => {
-          const addedRoles = item.changes?.find(change => change.key === "$add")?.new;
-          return item.target?.id === newMember.id &&
-            Date.now() - item.createdTimestamp < 15000 &&
-            Array.isArray(addedRoles) &&
-            addedRoles.some(addedRole => addedRole.id === role.id);
-        });
-        if (entry?.executor?.id) executor = entry.executor;
-        if (!executor && attempt < 5) await new Promise(resolve => setTimeout(resolve, 700));
-      }
+      const entry = await findVerifiedAuditEntry(newMember.guild, AuditLogEvent.MemberRoleUpdate, item => {
+        const addedRoles = item.changes?.find(change => change.key === "$add")?.new;
+        return item.target?.id === newMember.id && Array.isArray(addedRoles) &&
+          addedRoles.some(addedRole => addedRole.id === role.id);
+      }, 15000, { attempts: 6, retryDelayMs: 700, confirmDelayMs: 300 });
+      const executor = entry?.executor ?? null;
 
       if (executor?.id === client.user.id) {
         console.log("[CoreRoleGuard] Bot-authorized assignment accepted for", newMember.id);
@@ -4040,7 +4023,7 @@ client.on(Events.InteractionCreate, async interaction => {
           .addFields(
             { name: "01  /  Destructive actions", value: "Mass-ban and mass-kick enforcement after 3 actions within 12 seconds; channel, role, webhook, and bot activity monitoring. Audit attribution is double-read and must match the same target, executor, and entry ID before punitive enforcement. Recovery begins immediately for channel deletion.", inline: false },
             { name: "02  /  Permission escalation", value: "Dangerous role-permission grants, dangerous role assignments, and channel overwrite changes affecting privileged access or core channel visibility/sending/voice permissions are checked. Only affected permission bits are reverted.", inline: false },
-            { name: "03  /  Bot security", value: "New bots with elevated moderation or server-management permissions are removed regardless of whether the inviter is trusted. Untrusted inviters are also subject to enforcement.", inline: false },
+            { name: "03  /  Bot security", value: "New bots with elevated moderation or server-management permissions are removed unless their bot ID is explicitly trusted. Inviter enforcement requires corroborating destructive signals.", inline: false },
             { name: "04  /  Raid signals", value: "A burst of 8 human joins within 15 seconds triggers an owner alert. Join detection is alert-only; it does not mass-kick ordinary members.", inline: false },
             { name: "05  /  Recovery & backups", value: "Channel configuration recovery runs after channel deletion regardless of whether the executor is trusted. Sticker and custom emoji restoration requires an identified non-trusted executor and a saved asset. " + backupFiles.length + " channel snapshot file(s) found; hourly backups are enabled.", inline: false },
             { name: "06  /  Message deletion", value: "Bulk deletion of 10 or more messages triggers an owner alert with the identified actor when Discord audit logs provide one. Archived message records are retained for later review/export; Discord messages are not automatically reposted.", inline: false },
