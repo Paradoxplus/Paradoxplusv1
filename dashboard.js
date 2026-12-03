@@ -261,5 +261,14 @@ export function startDashboard({client,getGuildConfig,saveDatabase,getReliabilit
   } catch(error){console.error("Dashboard error:",error);if(!res.headersSent)json(res,500,{error:"Dashboard request failed. Check hosting logs."});else res.end();}
  });
  const port=Number(process.env.PORT)||3000;server.listen(port,"0.0.0.0",()=>console.log("Elixe • As single-server dashboard listening on port "+port));
- return { createRoleReorderUrl };
+ return {
+  createRoleReorderUrl,
+  close: async () => {
+   await new Promise(resolve => {
+    if (!server.listening) return resolve();
+    server.close(() => resolve());
+   });
+   await customerPortal.close();
+  }
+ };
 }
