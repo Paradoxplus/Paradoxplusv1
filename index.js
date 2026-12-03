@@ -2421,13 +2421,42 @@ function startHourlyChannelBackups(clientInstance) {
 client.once("clientReady", async readyClient => {
   void expireTemporaryRoles().catch(error => console.error("[TempRole] Startup expiry check failed:", error));
   setInterval(() => { void expireTemporaryRoles().catch(error => console.error("[TempRole] Expiry worker failed:", error)); }, 30 * 1000);
-  const nicknameGuild = await readyClient.guilds.fetch(MEMBER_COUNTER_GUILD_ID).catch(() => null);
-  if (nicknameGuild) {
-    const botMember = await nicknameGuild.members.fetchMe().catch(() => null);
-    if (botMember && botMember.nickname !== "FRWR • Antinuke") {
-      await botMember.setNickname("FRWR • Antinuke", "Set official FRWR • Antinuke bot nickname")
-        .catch(error => console.error("[Nickname] Could not set bot nickname:", error));
+  // Apply and verify the bot's own server nickname. Log every failure instead of
+  // swallowing guild/member fetch errors, and retry once if Discord does not persist it.
+  try {
+    const nicknameGuild = await readyClient.guilds.fetch(MEMBER_COUNTER_GUILD_ID);
+    const botMember = await nicknameGuild.members.fetch(readyClient.user.id);
+    const desiredNickname = "FRWR • Antinuke";
+
+    if (botMember.nickname !== desiredNickname) {
+      if (!botMember.permissions.has(PermissionFlagsBits.ChangeNickname)) {
+        console.error("[Nickname] Missing Change Nickname permission in", nicknameGuild.name,
+          "- grant the bot the Change Nickname permission.");
+      } else {
+        let applied = false;
+        for (let attempt = 1; attempt <= 2 && !applied; attempt += 1) {
+          try {
+            await botMember.setNickname(desiredNickname, "Set official FRWR • Antinuke bot nickname");
+            const verifiedMember = await nicknameGuild.members.fetch(readyClient.user.id);
+            applied = verifiedMember.nickname === desiredNickname;
+            if (!applied && attempt < 2) {
+              console.warn("[Nickname] Discord did not persist the nickname; retrying once.");
+              await new Promise(resolve => setTimeout(resolve, 1500));
+            }
+          } catch (error) {
+            console.error(`[Nickname] Attempt ${attempt}/2 failed:`, error);
+            if (attempt < 2) await new Promise(resolve => setTimeout(resolve, 1500));
+          }
+        }
+        if (applied) console.log("[Nickname] Verified server nickname:", desiredNickname);
+        else console.error("[Nickname] Could not verify the requested nickname after two attempts.");
+      }
+    } else {
+      console.log("[Nickname] Server nickname is already correct:", desiredNickname);
     }
+  } catch (error) {
+    console.error("[Nickname] Could not fetch the target server or bot member:",
+      error?.code, error?.message || error);
   }
   const counterGuild = await readyClient.guilds.fetch(MEMBER_COUNTER_GUILD_ID).catch(() => null);
   if (counterGuild) await syncMemberCounter(counterGuild).catch(error => console.error("[MemberCounter] Startup sync failed:", error));
