@@ -163,7 +163,7 @@ export function startDashboard({client,getGuildConfig,saveDatabase,getReliabilit
      return json(res,200,{ok:true,roles:updated});
     }catch(error){console.error("[RolesReorder] Drag-and-drop save failed:",error);return json(res,400,{error:"Discord rejected the new order. Check Elixe's role hierarchy and Manage Roles permission."});}
    }
-   if(req.method==="GET"&&url.pathname==="/healthz"){const status=await getReliability?.()||{};return json(res,200,{ok:true,live:true,...status});}
+   if(req.method==="GET"&&url.pathname==="/healthz"){return json(res,200,{ok:true,live:true});}
    if(req.method==="POST"&&url.pathname==="/auth/login"){
     if(!dashboardEnabled)return json(res,503,{error:"Dashboard login is not configured."});
     const ip=req.socket.remoteAddress||"unknown",now=Date.now();let a=attempts.get(ip)||{count:0,until:now+600000};
