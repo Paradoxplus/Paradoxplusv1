@@ -9,7 +9,7 @@ import crypto from "node:crypto";
 import { spawn } from "node:child_process";
 import { deflateRawSync } from "node:zlib";
 import { startDashboard } from "./dashboard.js";
-import { findVerifiedAuditExecutor, findVerifiedAuditEntry, createDestructiveSignalTracker } from "./elixe/anti-nuke-verification.js";
+import { findVerifiedAuditExecutor, findVerifiedAuditEntry, countVerifiedAuditActions, createDestructiveSignalTracker } from "./elixe/anti-nuke-verification.js";
 import { initStore, getGuildEntitlement, getConfig as getElixeGuildConfig, closeStore } from "./elixe/storage.js";
 import { onAudit as onElixeAudit, onJoin as onElixeJoin, onSelfUpdate as onElixeSelfUpdate } from "./elixe/security.js";
 import { joinVoiceChannel, VoiceConnectionStatus, entersState, getVoiceConnection } from "@discordjs/voice";
@@ -924,19 +924,9 @@ async function inspectMassMessageDelete(messages) {
   const guild = first?.guild;
   const channel = first?.channel;
   if (!guild || messages.size < 10) return;
-  let entry = null;
-  try {
-    const logs = await guild.fetchAuditLogs({ type: AuditLogEvent.MessageBulkDelete, limit: 10 });
-    entry = [...logs.entries.values()].find(item =>
-      item.extra?.channel?.id === channel?.id &&
-      Date.now() - item.createdTimestamp >= 0 &&
-      Date.now() - item.createdTimestamp <= 15000
-    ) || null;
-  } catch (error) {
-    console.error("[ANTI-NUKE] Mass-message-delete audit lookup failed:", error);
-    await notifyAntiNukeOwner(guild, "Detected a bulk deletion of " + messages.size + " messages in #" + (channel?.name || "unknown channel") + ", but audit-log lookup failed. Check View Audit Log permission.");
-    return;
-  }
+  const entry = await findVerifiedAuditEntry(guild, AuditLogEvent.MessageBulkDelete,
+    item => item.extra?.channel?.id === channel?.id, 15000);
+
   const executorId = entry?.executorId ?? null;
   if (!executorId) {
     await notifyAntiNukeOwner(guild, "Detected a bulk deletion of " + messages.size + " messages in #" + (channel?.name || "unknown channel") + ", but Discord did not provide a matching executor. Review the audit log.");
@@ -1161,13 +1151,8 @@ async function enforceRapidBanProtection(guild, bannedUser) {
     const executorId = entry.executorId;
     if (isAntiNukeTrustedActor(guild, executorId)) return;
 
-    const logs = await guild.fetchAuditLogs({ type: AuditLogEvent.MemberBanAdd, limit: 50 });
-    const cutoff = Date.now() - 12000;
-    const recentCount = [...logs.entries.values()].filter(item =>
-      item.executorId === executorId &&
-      item.createdTimestamp >= cutoff &&
-      item.createdTimestamp <= Date.now() + 2000
-    ).length;
+    const banEvidence = await countVerifiedAuditActions(guild, AuditLogEvent.MemberBanAdd, executorId, 12000, 3);
+    const recentCount = banEvidence.count;
 
     await notifyAntiNukeOwner(
       guild,
@@ -1178,7 +1163,7 @@ async function enforceRapidBanProtection(guild, bannedUser) {
     );
 
     // A single moderator ban is not a nuke. Require three bans in 12 seconds.
-    if (recentCount < 3) return;
+    if (!banEvidence.confirmed) return;
 
     await punishAntiNukeExecutor(
       guild,
@@ -1506,17 +1491,20 @@ async function inspectMassKicks(guild) {
   antiNukeActorLocks.add(lockKey);
   try {
     await new Promise(resolve => setTimeout(resolve, 800));
-    const logs = await guild.fetchAuditLogs({ type: AuditLogEvent.MemberKick, limit: 50 });
+    const firstLogs = await guild.fetchAuditLogs({ type: AuditLogEvent.MemberKick, limit: 50 });
     const cutoff = Date.now() - 12000;
-    const counts = new Map();
-    for (const entry of logs.entries.values()) {
+    const firstCounts = new Map();
+    for (const entry of firstLogs.entries.values()) {
       if (entry.executorId && entry.createdTimestamp >= cutoff && entry.createdTimestamp <= Date.now() + 2000) {
-        counts.set(entry.executorId, (counts.get(entry.executorId) || 0) + 1);
+        firstCounts.set(entry.executorId, (firstCounts.get(entry.executorId) || 0) + 1);
       }
     }
-    const candidates = [...counts.entries()].filter(([actorId, count]) => count >= 3 && !isAntiNukeTrustedActor(guild, actorId));
-    for (const [actorId, count] of candidates) {
-      await punishAntiNukeExecutor(guild, actorId, "kicking " + count + " members within 12 seconds");
+    for (const [actorId, count] of firstCounts) {
+      if (count < 3 || isAntiNukeTrustedActor(guild, actorId)) continue;
+      const evidence = await countVerifiedAuditActions(guild, AuditLogEvent.MemberKick, actorId, 12000, 3);
+      if (evidence.confirmed) {
+        await punishAntiNukeExecutor(guild, actorId, "kicking " + evidence.count + " members within 12 seconds (double-verified audit entries)");
+      }
     }
   } catch (error) {
     console.error("[ANTI-NUKE] Mass-kick inspection failed:", error);
@@ -1873,13 +1861,8 @@ registerAntiNukeEvent(Events.WebhooksUpdate, "Webhook update", async channel => 
   if (!channel?.guild) return;
   for (const type of [AuditLogEvent.WebhookCreate, AuditLogEvent.WebhookUpdate, AuditLogEvent.WebhookDelete]) {
     try {
-      const logs = await channel.guild.fetchAuditLogs({ type, limit: 10 });
-      const entry = [...logs.entries.values()].find(item =>
-        item.executorId &&
-        item.extra?.channel?.id === channel.id &&
-        Date.now() - item.createdTimestamp >= 0 &&
-        Date.now() - item.createdTimestamp <= 15000
-      );
+      const entry = await findVerifiedAuditEntry(channel.guild, type,
+        item => item.extra?.channel?.id === channel.id, 15000);
       if (!entry?.executorId) continue;
       if (isAntiNukeTrustedActor(channel.guild, entry.executorId)) continue;
 
@@ -1904,23 +1887,12 @@ registerAntiNukeEvent(Events.WebhooksUpdate, "Webhook update", async channel => 
 const antiNukeChannelDeleteLocks = new Set();
 
 async function findChannelDeleteExecutorFast(guild, channelId, eventStartedAt) {
-  // Query immediately, then briefly retry because Discord audit entries can lag gateway events.
-  for (let attempt = 0; attempt < 5; attempt++) {
-    if (attempt > 0) await new Promise(resolve => setTimeout(resolve, 200));
-    try {
-      const audit = await guild.fetchAuditLogs({ type: AuditLogEvent.ChannelDelete, limit: 10 });
-      const entry = audit.entries.find(item =>
-        item.targetId === channelId &&
-        item.executorId &&
-        item.createdTimestamp >= eventStartedAt - 5000 &&
-        item.createdTimestamp <= Date.now() + 2000
-      );
-      if (entry?.executorId) return entry;
-    } catch (error) {
-      console.error("[CHANNEL-ANTI-NUKE] Fast audit-log lookup failed:", error);
-    }
-  }
-  return null;
+  // Query quickly, but require the same audit entry and actor on a second read.
+  return findVerifiedAuditEntry(guild, AuditLogEvent.ChannelDelete, item =>
+    item.targetId === channelId &&
+    item.createdTimestamp >= eventStartedAt - 5000 &&
+    item.createdTimestamp <= Date.now() + 2000,
+    15000, { attempts: 5, retryDelayMs: 200, confirmDelayMs: 250 });
 }
 
 registerAntiNukeEvent(Events.ChannelDelete, "Channel deletion / recovery", channel => {
