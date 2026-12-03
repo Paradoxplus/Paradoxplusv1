@@ -3143,6 +3143,20 @@ client.on(Events.InteractionCreate, async interaction => {
       return interaction.reply({ content: "ELIXE's AFK voice channel is cleared and I've left voice.", flags: MessageFlags.Ephemeral });
     }
   }
+  if (interaction.isChatInputCommand() && interaction.commandName === "subscription") {
+    if (!interaction.inGuild()) return interaction.reply({ content: "Use this command inside a server.", flags: MessageFlags.Ephemeral });
+    try {
+      const entitlement = await getGuildEntitlement(interaction.guildId);
+      if (!entitlement.active) return interaction.reply({ content: "**ELIXE Subscription**\n**Plan:** Free\n**Status:** No active subscription", flags: MessageFlags.Ephemeral, allowedMentions: { parse: [] } });
+      const plan = String(entitlement.plan || "active").replace(/\b\w/g, char => char.toUpperCase());
+      const expiry = entitlement.expiresAt ? "<t:" + Math.floor(new Date(entitlement.expiresAt).getTime() / 1000) + ":F> (<t:" + Math.floor(new Date(entitlement.expiresAt).getTime() / 1000) + ":R>)" : "Lifetime";
+      return interaction.reply({ content: "**ELIXE Subscription**\n**Plan:** " + plan + "\n**Status:** Active\n**Expires:** " + expiry, flags: MessageFlags.Ephemeral, allowedMentions: { parse: [] } });
+    } catch (error) {
+      console.error("[Elixe billing] /subscription check failed:", error);
+      return interaction.reply({ content: "Could not check this server's subscription right now. Try again shortly.", flags: MessageFlags.Ephemeral });
+    }
+  }
+
   if (interaction.inGuild()) {
     try {
       const entitlement = await getGuildEntitlement(interaction.guildId);
