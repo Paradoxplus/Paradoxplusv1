@@ -5784,22 +5784,8 @@ client.on(Events.MessageCreate, async message => {
   // Normalize the explicit ?help alias before applying the prefix-command allowlist.
   if (helpAlias) command = "help";
   if (!command) return;
-  const moderationOnlyPrefixCommands = new Set([
-    // Help and owner availability controls
-    "help", "rankhelp", "shutdown", "online", "ping",
-    // Server moderation
-    "kick", "ban", "unban", "softban", "timeout", "untimeout", "mute", "unmute",
-    "warn", "warnings", "clear-warnings", "unwarn", "strike", "strikes", "remove-strike",
-    "purge", "purge-user", "purge-bots", "purge-links", "purge-invites",
-    "purge-attachments", "purge-embeds", "purge-mentions", "purge-stickers", "purge-contains",
-    "lock", "unlock", "hide", "show", "slowmode", "slowmode-off", "set-topic",
-    "nickname", "nick-reset", "role-add", "role-remove", "banlist",
-    "voice-mute", "voice-unmute", "voice-deafen", "voice-undeafen", "disconnect", "move-member",
-    "modlog", "case", "case-reason", "note", "notes", "clear-notes", "clear-reactions",
-    // Anti-nuke and bot-owner security controls
-    "antinuke", "autoban"
-  ]);
-  if (!moderationOnlyPrefixCommands.has(command)) return;
+  // Do not gate prefix commands through a second, incomplete allowlist.
+  // Each command handler below performs its own permission/owner checks.
   // ?redeem remains a dashboard-only activation flow.
   if (command === "redeem") return;
     if (command === "rankhelp" || command === "help") {
