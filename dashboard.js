@@ -60,17 +60,20 @@ export function startDashboard({client,getGuildConfig,saveDatabase,getReliabilit
  const redeemHandler=async message=>{
   if(!message.guild||message.author?.bot)return;
   const content=String(message.content||"").trim();
-  if(!/^\?redeem(?:\s+code)?\s+/i.test(content))return;
-  const match=content.match(/^\?redeem(?:\s+code)?\s+"?([A-Za-z0-9-]+)"?\s*$/i);
-  if(!match)return message.reply({content:"Usage: `?redeem CODE` or `?redeem code \"CODE\"`",allowedMentions:{parse:[]}});
-  if(message.guild.ownerId!==message.author.id&&!message.member?.permissions?.has(PermissionFlagsBits.ManageGuild))return message.reply({content:"Only the server owner or someone with Manage Server can redeem a code here.",allowedMentions:{parse:[]}});
+  if(!/^\?redeem(?:\s|$)/i.test(content))return;
+  const respond=text=>message.channel.send({content:String(text||"Could not process that redemption request."),allowedMentions:{parse:[]}})
+   .catch(error=>{console.error("[Elixe redeem] Could not send response:",error?.code,error?.message);return null;});
+  const match=content.match(/^\?redeem(?:\s+code)?(?:\s+"?([A-Za-z0-9-]+)"?)?\s*$/i);
+  if(!match?.[1])return respond("Usage: `?redeem CODE` or `?redeem code \"CODE\"`");
+  if(message.guild.ownerId!==message.author.id&&!message.member?.permissions?.has(PermissionFlagsBits.ManageGuild))return respond("Only the server owner or someone with Manage Server can redeem a code here.");
   try{
    const result=await redeemSubscriptionCode({code:match[1],userId:message.author.id,guildId:message.guild.id});
-   const plan=result.plan.charAt(0).toUpperCase()+result.plan.slice(1);
+   const plan=String(result.plan||"active").charAt(0).toUpperCase()+String(result.plan||"active").slice(1);
    const expiry=result.expiresAt?"Expires <t:"+Math.floor(new Date(result.expiresAt).getTime()/1000)+":F>.":"Lifetime access.";
-   return message.reply({content:"Code redeemed. **"+plan+"** is now active for this server. "+expiry,allowedMentions:{parse:[]}});
+   return respond("Code redeemed. **"+plan+"** is now active for this server. "+expiry);
   }catch(error){
-   return message.reply({content:String(error.message||"Could not redeem that code.").slice(0,300),allowedMentions:{parse:[]}});
+   console.error("[Elixe redeem] Redemption failed:",error?.message||error);
+   return respond(String(error.message||"Could not redeem that code.").slice(0,300));
   }
  };
  client.on("messageCreate",redeemHandler);
