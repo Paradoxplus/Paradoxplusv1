@@ -143,6 +143,7 @@ const commands = [
   new SlashCommandBuilder().setName("userinfo").setDescription("View member info.")
     .addUserOption(o=>o.setName("member").setDescription("Member to inspect")),
   new SlashCommandBuilder().setName("serverinfo").setDescription("View server info."),
+  new SlashCommandBuilder().setName("subscription").setDescription("Check this server’s ELIXE subscription plan and expiry."),
   new SlashCommandBuilder().setName("modstats").setDescription("View moderation stats.")
     .setDefaultMemberPermissions(PermissionFlagsBits.ModerateMembers),
   new SlashCommandBuilder().setName("unban").setDescription("Unban a user by Discord ID.")
