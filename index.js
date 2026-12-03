@@ -2424,8 +2424,8 @@ client.once("clientReady", async readyClient => {
   const nicknameGuild = await readyClient.guilds.fetch(MEMBER_COUNTER_GUILD_ID).catch(() => null);
   if (nicknameGuild) {
     const botMember = await nicknameGuild.members.fetchMe().catch(() => null);
-    if (botMember && botMember.nickname !== "Elixe • Core") {
-      await botMember.setNickname("Elixe • Core", "Set official Elixe • Core bot nickname")
+    if (botMember && botMember.nickname !== "FRWR • Antinuke") {
+      await botMember.setNickname("FRWR • Antinuke", "Set official FRWR • Antinuke bot nickname")
         .catch(error => console.error("[Nickname] Could not set bot nickname:", error));
     }
   }
