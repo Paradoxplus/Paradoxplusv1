@@ -494,7 +494,6 @@ const commands = [
 
 const token = process.env.DISCORD_TOKEN;
 const clientId = process.env.CLIENT_ID;
-const primaryGuildId = "1572968551973654528";
 
 if (!token || !clientId) {
   console.error("Missing DISCORD_TOKEN or CLIENT_ID. Check your environment variables.");
@@ -504,24 +503,9 @@ if (!token || !clientId) {
 const rest = new REST({ version: "10" }).setToken(token);
 
 try {
-  // Register globally so subscribed customer servers receive the command set.
-  // Keep a guild-scoped copy on the original server for immediate availability
-  // while Discord propagates the global command update.
-  const globalRecoveryCommand = new SlashCommandBuilder()
-    .setName("recovery")
-    .setDescription("Browse and restore this server's ELIXE configuration snapshots.")
-    .setDefaultMemberPermissions(PermissionFlagsBits.ManageGuild)
-    .addSubcommand(sc => sc.setName("backups").setDescription("List available channel snapshots."))
-    .addSubcommand(sc => sc.setName("restore-channel").setDescription("Restore a missing channel from a snapshot.")
-      .addStringOption(o => o.setName("channel_id").setDescription("Original channel ID").setRequired(true))
-      .addStringOption(o => o.setName("backup_file").setDescription("Exact backup filename").setRequired(true)));
-  const globalCommands = commands.filter(command =>
-    ["antinuke", "bot", "owner", "contentguard", "afk"].includes(command.name)
-  );
-  globalCommands.push(globalRecoveryCommand.toJSON());
+  // Register the complete command set globally for every server the bot is installed in.
   const routes = [
-    { route: Routes.applicationCommands(clientId), label: "global customer security", body: globalCommands },
-    { route: Routes.applicationGuildCommands(clientId, primaryGuildId), label: "primary guild", body: commands }
+    { route: Routes.applicationCommands(clientId), label: "global commands", body: commands }
   ];
 
   for (const target of routes) {
