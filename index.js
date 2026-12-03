@@ -3157,6 +3157,20 @@ client.on(Events.InteractionCreate, async interaction => {
     }
   }
 
+  if (interaction.isChatInputCommand() && interaction.commandName === "subscription") {
+    if (!interaction.inGuild()) return interaction.reply({ content: "Use this command inside a server.", flags: MessageFlags.Ephemeral });
+    try {
+      const entitlement = await getGuildEntitlement(interaction.guildId);
+      const plan = entitlement.active ? String(entitlement.plan || "active").replace(/\\b\\w/g, character => character.toUpperCase()) : "Free";
+      const expiry = entitlement.active
+        ? (entitlement.expiresAt ? "<t:" + Math.floor(new Date(entitlement.expiresAt).getTime() / 1000) + ":F> (<t:" + Math.floor(new Date(entitlement.expiresAt).getTime() / 1000) + ":R>)" : "Lifetime / no expiry")
+        : "No active subscription";
+      return interaction.reply({ content: "**ELIXE Subscription**\\n**Server:** " + interaction.guild.name + "\\n**Plan:** " + plan + "\\n**Status:** " + (entitlement.active ? "Active" : "Inactive") + "\\n**Expiry:** " + expiry, flags: MessageFlags.Ephemeral, allowedMentions: { parse: [] } });
+    } catch (error) {
+      console.error("[Elixe billing] /subscription check failed:", error.message);
+      return interaction.reply({ content: "Couldn’t check this server’s subscription right now. Try again shortly.", flags: MessageFlags.Ephemeral });
+    }
+  }
   if (interaction.inGuild()) {
     try {
       const entitlement = await getGuildEntitlement(interaction.guildId);
