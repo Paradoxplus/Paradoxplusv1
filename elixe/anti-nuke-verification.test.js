@@ -1,6 +1,6 @@
 import test from "node:test";
 import assert from "node:assert/strict";
-import { createDestructiveSignalTracker, findVerifiedAuditEntry } from "./anti-nuke-verification.js";
+import { createDestructiveSignalTracker, findVerifiedAuditEntry, countVerifiedAuditActions } from "./anti-nuke-verification.js";
 
 function makeGuild(reads) {
   let index = 0;
@@ -58,4 +58,17 @@ test("tracker expires old evidence and separates actors", () => {
   const fresh = tracker.record("guild", "actor", "role-delete", 14000);
   assert.equal(fresh.triggered, false);
   assert.equal(fresh.count, 1);
+});
+
+test("mass-action threshold requires the same audit entries in both reads", async () => {
+  const items = [entry({ id: "a" }), entry({ id: "b" }), entry({ id: "c" })];
+  const stableGuild = makeGuild([items, items.map(item => ({ ...item }))]);
+  const stable = await countVerifiedAuditActions(stableGuild, 22, "actor-1", 5000, 3, { confirmDelayMs: 0 });
+  assert.equal(stable.confirmed, true);
+  assert.equal(stable.count, 3);
+
+  const changingGuild = makeGuild([items, [items[0], items[1], entry({ id: "d" })]]);
+  const changing = await countVerifiedAuditActions(changingGuild, 22, "actor-1", 5000, 3, { confirmDelayMs: 0 });
+  assert.equal(changing.confirmed, false);
+  assert.equal(changing.count, 2);
 });
