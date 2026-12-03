@@ -325,13 +325,27 @@ function decorateBotPayload(payload, guild) {
     .replace(/This server doesn't have an active Elixe plan\./gi, "No subscription active. Please buy a key in our Discord server: https://discord.gg/qDvbEWfrDt");
   if (Array.isArray(result.embeds) && result.embeds.length) {
     const embedText = result.embeds.map(embedToPlainText).filter(Boolean).join("\n\n━━━━━━━━━━━━━━━━━━━━━━━━\n\n");
-    result.content = [result.content, embedText].filter(Boolean).join("\n\n");
-    delete result.embeds;
+    // Only replace embeds when we successfully produced readable text.
+    // Empty/visual-only embeds must remain attached to avoid sending an empty Discord message.
+    if (embedText.trim()) {
+      result.content = [result.content, embedText].filter(value => typeof value === "string" && value.trim()).join("\n\n");
+      delete result.embeds;
+    }
   }
-  if (typeof result.content === "string") {
+  if (typeof result.content === "string" && result.content.trim()) {
     if (result.content.length > 1950) result.content = result.content.slice(0, 1935).trimEnd() + "\n… details shortened";
     const decorated = decorateText(result.content, guild, 2000);
     result.content = frameServerMessage(decorated, guild);
+  } else if (typeof result.content === "string" && !result.content.trim()) {
+    // Do not pass an empty content field when another payload field (embed/file/component) carries the response.
+    delete result.content;
+  }
+  const hasEmbeds = Array.isArray(result.embeds) && result.embeds.length > 0;
+  const hasFiles = (Array.isArray(result.files) && result.files.length > 0) || (Array.isArray(result.attachments) && result.attachments.length > 0);
+  const hasComponents = Array.isArray(result.components) && result.components.length > 0;
+  const hasPoll = Boolean(result.poll);
+  if (!result.content && !hasEmbeds && !hasFiles && !hasComponents && !hasPoll) {
+    result.content = "The command finished, but returned no details.";
   }
   if (Array.isArray(result.components)) result.components = decorateComponentText(result.components, guild);
   if (result.poll?.question?.text) {
