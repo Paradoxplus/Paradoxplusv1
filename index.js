@@ -9,6 +9,7 @@ import crypto from "node:crypto";
 import { spawn } from "node:child_process";
 import { deflateRawSync } from "node:zlib";
 import { startDashboard } from "./dashboard.js";
+import { findVerifiedAuditExecutor, findVerifiedAuditEntry, countVerifiedAuditActions, createDestructiveSignalTracker } from "./elixe/anti-nuke-verification.js";
 import { initStore, getGuildEntitlement, getConfig as getElixeGuildConfig, closeStore } from "./elixe/storage.js";
 import { onAudit as onElixeAudit, onJoin as onElixeJoin, onSelfUpdate as onElixeSelfUpdate } from "./elixe/security.js";
 import { joinVoiceChannel, VoiceConnectionStatus, entersState, getVoiceConnection } from "@discordjs/voice";
@@ -923,19 +924,9 @@ async function inspectMassMessageDelete(messages) {
   const guild = first?.guild;
   const channel = first?.channel;
   if (!guild || messages.size < 10) return;
-  let entry = null;
-  try {
-    const logs = await guild.fetchAuditLogs({ type: AuditLogEvent.MessageBulkDelete, limit: 10 });
-    entry = [...logs.entries.values()].find(item =>
-      item.extra?.channel?.id === channel?.id &&
-      Date.now() - item.createdTimestamp >= 0 &&
-      Date.now() - item.createdTimestamp <= 15000
-    ) || null;
-  } catch (error) {
-    console.error("[ANTI-NUKE] Mass-message-delete audit lookup failed:", error);
-    await notifyAntiNukeOwner(guild, "Detected a bulk deletion of " + messages.size + " messages in #" + (channel?.name || "unknown channel") + ", but audit-log lookup failed. Check View Audit Log permission.");
-    return;
-  }
+  const entry = await findVerifiedAuditEntry(guild, AuditLogEvent.MessageBulkDelete,
+    item => item.extra?.channel?.id === channel?.id, 15000);
+
   const executorId = entry?.executorId ?? null;
   if (!executorId) {
     await notifyAntiNukeOwner(guild, "Detected a bulk deletion of " + messages.size + " messages in #" + (channel?.name || "unknown channel") + ", but Discord did not provide a matching executor. Review the audit log.");
@@ -1078,44 +1069,27 @@ const ANTI_NUKE_BOT_DANGEROUS_PERMISSIONS = [
 ];
 
 async function findRecentAuditExecutor(guild, type, targetId, maxAgeMs = 45000) {
-  for (let attempt = 0; attempt < 7; attempt++) {
-    if (attempt) await new Promise(resolve => setTimeout(resolve, 650));
-    try {
-      const logs = await guild.fetchAuditLogs({ type, limit: 20 });
-      const entry = logs.entries.find(item => item.targetId === targetId &&
-        Date.now() - item.createdTimestamp >= 0 && Date.now() - item.createdTimestamp <= maxAgeMs);
-      if (entry?.executorId) return entry;
-    } catch (error) {
-      console.error("[ANTI-NUKE] Audit-log lookup failed (attempt " + (attempt + 1) + "/7):", error);
-      // Missing View Audit Log permission is not transient; retrying only adds noise.
-      if (error?.code === 50013 || error?.code === 50001) return null;
-    }
-  }
-  return null;
+  return findVerifiedAuditExecutor(guild, type, targetId, maxAgeMs);
 }
 
-const antiNukeDestructiveWindows = new Map();
+const destructiveSignalTracker = createDestructiveSignalTracker({
+  windowMs: 12000,
+  sameActionThreshold: 3,
+  mixedCategoryThreshold: 2
+});
 
 async function trackDestructiveAuditAction(guild, executorId, action, targetLabel) {
-  if (!guild || !executorId) return false;
-  if (isAntiNukeTrustedActor(guild, executorId)) return false;
-
-  const now = Date.now();
-  const key = guild.id + ":" + action + ":" + executorId;
-  const recent = (antiNukeDestructiveWindows.get(key) || []).filter(timestamp => now - timestamp <= 12000);
-  recent.push(now);
-  antiNukeDestructiveWindows.set(key, recent);
-
-  // Keep the in-memory tracker bounded even during prolonged event floods.
-  if (antiNukeDestructiveWindows.size > 500) {
-    for (const [storedKey, timestamps] of antiNukeDestructiveWindows) {
-      if (!timestamps.length || now - timestamps[timestamps.length - 1] > 60000) antiNukeDestructiveWindows.delete(storedKey);
-    }
+  if (!guild || !executorId || isAntiNukeTrustedActor(guild, executorId)) return false;
+  const result = destructiveSignalTracker.record(guild.id, executorId, action);
+  if (!result.triggered) {
+    console.warn("[ANTI-NUKE] Corroborating signal recorded:", {
+      guildId: guild.id, executorId, action, count: result.count, categories: result.categories
+    });
+    return false;
   }
-
-  if (recent.length < 3) return false;
-  antiNukeDestructiveWindows.delete(key);
-  await punishAntiNukeExecutor(guild, executorId, "rapid " + action + " activity: " + recent.length + " " + targetLabel + " within 12 seconds");
+  await punishAntiNukeExecutor(guild, executorId,
+    "corroborated destructive activity: " + result.count + " verified actions (" +
+    result.categories.join(", ") + ") within 12 seconds; latest action: " + action + " (" + targetLabel + ")");
   return true;
 }
 
@@ -1177,13 +1151,8 @@ async function enforceRapidBanProtection(guild, bannedUser) {
     const executorId = entry.executorId;
     if (isAntiNukeTrustedActor(guild, executorId)) return;
 
-    const logs = await guild.fetchAuditLogs({ type: AuditLogEvent.MemberBanAdd, limit: 50 });
-    const cutoff = Date.now() - 12000;
-    const recentCount = [...logs.entries.values()].filter(item =>
-      item.executorId === executorId &&
-      item.createdTimestamp >= cutoff &&
-      item.createdTimestamp <= Date.now() + 2000
-    ).length;
+    const banEvidence = await countVerifiedAuditActions(guild, AuditLogEvent.MemberBanAdd, executorId, 12000, 3);
+    const recentCount = banEvidence.count;
 
     await notifyAntiNukeOwner(
       guild,
@@ -1194,7 +1163,7 @@ async function enforceRapidBanProtection(guild, bannedUser) {
     );
 
     // A single moderator ban is not a nuke. Require three bans in 12 seconds.
-    if (recentCount < 3) return;
+    if (!banEvidence.confirmed) return;
 
     await punishAntiNukeExecutor(
       guild,
@@ -1283,7 +1252,7 @@ async function inspectRolePermissionEscalation(oldRole, newRole) {
     console.error("[ANTI-NUKE] Failed to revert dangerous role permissions:", error);
     await notifyAntiNukeOwner(guild, "A role gained dangerous permissions, but Elixe could not revert them. Role: " + newRole.id + "; executor: " + executorId);
   }
-  await punishAntiNukeExecutor(guild, executorId, "granting dangerous permissions to role " + newRole.name);
+  await trackDestructiveAuditAction(guild, executorId, "role-permission-escalation", "dangerous permissions granted to role " + newRole.name);
 }
 
 registerAntiNukeEvent(Events.GuildRoleCreate, "Dangerous role creation", async role => {
@@ -1313,7 +1282,7 @@ registerAntiNukeEvent(Events.GuildRoleCreate, "Dangerous role creation", async r
     console.error("[ANTI-NUKE] Failed to delete dangerous-permission role:", role.id, error);
     await notifyAntiNukeOwner(role.guild, "A new role has dangerous permissions and could not be deleted. Role: " + role.name);
   }
-  await punishAntiNukeExecutor(role.guild, executorId, "creating dangerous-permission role " + role.name);
+  await trackDestructiveAuditAction(role.guild, executorId, "dangerous-role-create", "dangerous-permission role " + role.name);
 });
 
 registerAntiNukeEvent(Events.GuildRoleUpdate, "Role permission escalation", async (oldRole, newRole) => {
@@ -1449,15 +1418,10 @@ registerAntiNukeEvent(Events.GuildMemberUpdate, "Owner protection", async (oldMe
   if (ownerProtectionLocks.has(lockKey)) return;
   ownerProtectionLocks.add(lockKey);
   try {
-    let entry = null;
     const auditType = newlyTimedOut ? AuditLogEvent.MemberUpdate : AuditLogEvent.MemberRoleUpdate;
-    for (let attempt = 0; attempt < 6 && !entry; attempt++) {
-      if (attempt) await new Promise(resolve => setTimeout(resolve, 650));
-      try {
-        const logs = await newMember.guild.fetchAuditLogs({ type: auditType, limit: 15 });
-        entry = logs.entries.find(item => item.targetId === newMember.id && Date.now() - item.createdTimestamp >= 0 && Date.now() - item.createdTimestamp <= 15000) || null;
-      } catch (error) { console.warn("[OwnerProtection] Audit lookup failed:", error.message); }
-    }
+    const entry = await findVerifiedAuditEntry(newMember.guild, auditType,
+      item => item.targetId === newMember.id, 15000,
+      { attempts: 6, retryDelayMs: 650, confirmDelayMs: 300 });
     if (newlyTimedOut && newMember.communicationDisabledUntilTimestamp) {
       await newMember.timeout(null, "Elixe • As owner protection: revert unauthorized timeout");
     }
@@ -1513,7 +1477,7 @@ registerAntiNukeEvent(Events.GuildMemberUpdate, "Dangerous role assignment", asy
     console.error("[ANTI-NUKE] Failed to remove dangerous role assignment:", error);
     await notifyAntiNukeOwner(newMember.guild, "A member received a dangerous-permission role that Elixe could not remove. Member: " + newMember.id);
   }
-  await punishAntiNukeExecutor(newMember.guild, executorId, "assigning dangerous role(s) to <@" + newMember.id + ">");
+  await trackDestructiveAuditAction(newMember.guild, executorId, "dangerous-role-assignment", "dangerous role assignment to " + newMember.id);
 });
 
 async function inspectMassKicks(guild) {
@@ -1522,17 +1486,20 @@ async function inspectMassKicks(guild) {
   antiNukeActorLocks.add(lockKey);
   try {
     await new Promise(resolve => setTimeout(resolve, 800));
-    const logs = await guild.fetchAuditLogs({ type: AuditLogEvent.MemberKick, limit: 50 });
+    const firstLogs = await guild.fetchAuditLogs({ type: AuditLogEvent.MemberKick, limit: 50 });
     const cutoff = Date.now() - 12000;
-    const counts = new Map();
-    for (const entry of logs.entries.values()) {
+    const firstCounts = new Map();
+    for (const entry of firstLogs.entries.values()) {
       if (entry.executorId && entry.createdTimestamp >= cutoff && entry.createdTimestamp <= Date.now() + 2000) {
-        counts.set(entry.executorId, (counts.get(entry.executorId) || 0) + 1);
+        firstCounts.set(entry.executorId, (firstCounts.get(entry.executorId) || 0) + 1);
       }
     }
-    const candidates = [...counts.entries()].filter(([actorId, count]) => count >= 3 && !isAntiNukeTrustedActor(guild, actorId));
-    for (const [actorId, count] of candidates) {
-      await punishAntiNukeExecutor(guild, actorId, "kicking " + count + " members within 12 seconds");
+    for (const [actorId, count] of firstCounts) {
+      if (count < 3 || isAntiNukeTrustedActor(guild, actorId)) continue;
+      const evidence = await countVerifiedAuditActions(guild, AuditLogEvent.MemberKick, actorId, 12000, 3);
+      if (evidence.confirmed) {
+        await punishAntiNukeExecutor(guild, actorId, "kicking " + evidence.count + " members within 12 seconds (double-verified audit entries)");
+      }
     }
   } catch (error) {
     console.error("[ANTI-NUKE] Mass-kick inspection failed:", error);
@@ -1555,7 +1522,8 @@ async function inspectNewBot(member) {
   console.warn("[ANTI-NUKE] New bot joined:", { botId: member.id, executorId, dangerousPermissions: hasDangerousPermission });
   // Screen the bot itself regardless of who invited it. A trusted or compromised
   // inviter must never be able to smuggle a privileged bot past this check.
-  if (!hasDangerousPermission || member.id === client.user.id) return false;
+  if (!hasDangerousPermission || member.id === client.user.id ||
+      isAntiNukeTrustedActor(member.guild, member.id)) return false;
   try {
     await member.guild.members.ban(member.id, { reason: "Elixe • As anti-nuke: newly added bot had elevated server permissions" });
     console.error("[ANTI-NUKE] Removed newly added bot with elevated permissions:", member.id);
@@ -1567,7 +1535,7 @@ async function inspectNewBot(member) {
   // A privileged bot added by an untrusted inviter is a paired threat.
   // Only punish the inviter when Discord's audit log identifies them.
   if (executorId && !isAntiNukeTrustedActor(member.guild, executorId)) {
-    await punishAntiNukeExecutor(member.guild, executorId, "adding unauthorized bot <@" + member.id + "> with elevated server permissions");
+    await trackDestructiveAuditAction(member.guild, executorId, "privileged-bot-add", "adding elevated bot " + member.id);
   }
   return true;
 }
@@ -1596,7 +1564,7 @@ async function inspectSuspiciousGuildRename(oldGuild, newGuild) {
   }
 
   if (executorId) {
-    await punishAntiNukeExecutor(newGuild, executorId, "changing the server name to a nuke-related name");
+    await trackDestructiveAuditAction(newGuild, executorId, "suspicious-guild-rename", "renaming the server to a nuke-related name");
   } else {
     await notifyAntiNukeOwner(newGuild, "A suspicious server rename was reverted, but Discord's audit log did not identify the actor. Previous name restored: " + previousName + ". Review the audit log.");
   }
@@ -1809,19 +1777,9 @@ async function inspectChannelPermissionEscalation(oldChannel, newChannel) {
     AuditLogEvent.ChannelOverwriteCreate,
     AuditLogEvent.ChannelOverwriteDelete
   ]) {
-    try {
-      const logs = await newChannel.guild.fetchAuditLogs({ type, limit: 20 });
-      entry = [...logs.entries.values()].find(item =>
-        item.executorId &&
-        changedTargetIds.has(item.targetId) &&
-        item.extra?.channel?.id === newChannel.id &&
-        Date.now() - item.createdTimestamp >= 0 &&
-        Date.now() - item.createdTimestamp <= 15000
-      ) || null;
-      if (entry) break;
-    } catch (error) {
-      console.error("[ANTI-NUKE] Channel-overwrite audit lookup failed:", error);
-    }
+    entry = await findVerifiedAuditEntry(newChannel.guild, type, item =>
+      changedTargetIds.has(item.targetId) && item.extra?.channel?.id === newChannel.id, 15000);
+    if (entry) break;
   }
 
   const executorId = entry?.executorId ?? null;
@@ -1870,8 +1828,8 @@ async function inspectChannelPermissionEscalation(oldChannel, newChannel) {
     return;
   }
 
-  await punishAntiNukeExecutor(newChannel.guild, executorId,
-    "changing privileged or access-control channel permissions in " + newChannel.name);
+  await trackDestructiveAuditAction(newChannel.guild, executorId, "channel-permission-overwrite",
+    "changing privileged or access-control permissions in " + newChannel.name);
 }
 
 registerAntiNukeEvent(Events.ChannelUpdate, "Channel overwrite security", async (oldChannel, newChannel) => {
@@ -1899,13 +1857,8 @@ registerAntiNukeEvent(Events.WebhooksUpdate, "Webhook update", async channel => 
   if (!channel?.guild) return;
   for (const type of [AuditLogEvent.WebhookCreate, AuditLogEvent.WebhookUpdate, AuditLogEvent.WebhookDelete]) {
     try {
-      const logs = await channel.guild.fetchAuditLogs({ type, limit: 10 });
-      const entry = [...logs.entries.values()].find(item =>
-        item.executorId &&
-        item.extra?.channel?.id === channel.id &&
-        Date.now() - item.createdTimestamp >= 0 &&
-        Date.now() - item.createdTimestamp <= 15000
-      );
+      const entry = await findVerifiedAuditEntry(channel.guild, type,
+        item => item.extra?.channel?.id === channel.id, 15000);
       if (!entry?.executorId) continue;
       if (isAntiNukeTrustedActor(channel.guild, entry.executorId)) continue;
 
@@ -1930,23 +1883,12 @@ registerAntiNukeEvent(Events.WebhooksUpdate, "Webhook update", async channel => 
 const antiNukeChannelDeleteLocks = new Set();
 
 async function findChannelDeleteExecutorFast(guild, channelId, eventStartedAt) {
-  // Query immediately, then briefly retry because Discord audit entries can lag gateway events.
-  for (let attempt = 0; attempt < 5; attempt++) {
-    if (attempt > 0) await new Promise(resolve => setTimeout(resolve, 200));
-    try {
-      const audit = await guild.fetchAuditLogs({ type: AuditLogEvent.ChannelDelete, limit: 10 });
-      const entry = audit.entries.find(item =>
-        item.targetId === channelId &&
-        item.executorId &&
-        item.createdTimestamp >= eventStartedAt - 5000 &&
-        item.createdTimestamp <= Date.now() + 2000
-      );
-      if (entry?.executorId) return entry;
-    } catch (error) {
-      console.error("[CHANNEL-ANTI-NUKE] Fast audit-log lookup failed:", error);
-    }
-  }
-  return null;
+  // Query quickly, but require the same audit entry and actor on a second read.
+  return findVerifiedAuditEntry(guild, AuditLogEvent.ChannelDelete, item =>
+    item.targetId === channelId &&
+    item.createdTimestamp >= eventStartedAt - 5000 &&
+    item.createdTimestamp <= Date.now() + 2000,
+    15000, { attempts: 5, retryDelayMs: 200, confirmDelayMs: 250 });
 }
 
 registerAntiNukeEvent(Events.ChannelDelete, "Channel deletion / recovery", channel => {
@@ -1993,8 +1935,15 @@ registerAntiNukeEvent(Events.ChannelDelete, "Channel deletion / recovery", chann
       return;
     }
 
-    // One unauthorized channel deletion is sufficient: no 3-action threshold.
-    await punishAntiNukeExecutor(guild, executorId, "unauthorized deletion of channel " + channel.name + " (" + channel.id + "); first deletion triggers enforcement");
+    // Recover the channel immediately, but require independent corroboration
+    // before banning the actor. A single moderator mistake is not proof of a raid.
+    const corroborated = await trackDestructiveAuditAction(guild, executorId, "channel-delete",
+      "deleting channel " + channel.name + " (" + channel.id + ")");
+    if (!corroborated) {
+      await notifyAntiNukeOwner(guild,
+        "A channel deletion was confirmed and recovery was started. Actor: <@" + executorId +
+        ">. This is currently one verified destructive signal; Elixe will require another independent signal or repeated actions before punitive enforcement.");
+    }
   })();
 
   void Promise.allSettled([recoveryTask, enforcementTask]).then(async results => {
@@ -2061,19 +2010,8 @@ registerAntiNukeEvent(Events.GuildRoleDelete, "Role deletion", async role => {
   const guild = role.guild;
   console.error("[ROLE-PROTECTION] Elixe • As role was deleted. Checking executor and recovery.");
 
-  // Identify the executor before taking recovery action so explicitly trusted users are exempt.
-  await new Promise(resolve => setTimeout(resolve, 1500));
-  let executorId = null;
-  try {
-    const audit = await guild.fetchAuditLogs({ type: AuditLogEvent.RoleDelete, limit: 8 });
-    const entry = audit.entries.find(item =>
-      item.targetId === role.id &&
-      Date.now() - item.createdTimestamp < 20000
-    );
-    executorId = entry?.executorId ?? null;
-  } catch (error) {
-    console.error("[ROLE-PROTECTION] Could not identify role deleter:", error);
-  }
+  // Reuse the already double-verified audit entry from the general role-delete handler.
+  const executorId = roleDeleteEntry?.executorId ?? null;
 
   if (isAntiNukeTrustedActor(guild, executorId)) {
     console.log("[ROLE-PROTECTION] Trusted executor; skipping protected-role recovery and enforcement:", executorId);
@@ -2108,12 +2046,7 @@ registerAntiNukeEvent(Events.GuildRoleDelete, "Role deletion", async role => {
     console.error("[ROLE-PROTECTION] Deleter is no longer in the server; cannot ban them.");
     return;
   }
-  try {
-    await executor.ban({ reason: "Elixe • As role protection: deleting the protected role" });
-    console.log("[ROLE-PROTECTION] Banned role deleter:", executorId);
-  } catch (error) {
-    console.error("[ROLE-PROTECTION] Could not ban role deleter:", error);
-  }
+  // The general role-delete handler already recorded this verified signal.
 });
 
 
@@ -2205,25 +2138,12 @@ client.on(Events.GuildMemberUpdate, async (oldMember, newMember) => {
     if (coreRoleChecks.has(checkKey)) continue;
     coreRoleChecks.add(checkKey);
     try {
-      let executor = null;
-      for (let attempt = 0; attempt < 6 && !executor; attempt++) {
-        const logs = await newMember.guild.fetchAuditLogs({
-          type: AuditLogEvent.MemberRoleUpdate,
-          limit: 10
-        }).catch(error => {
-          console.warn("[CoreRoleGuard] Audit log lookup failed:", error.message);
-          return null;
-        });
-        const entry = logs?.entries.find(item => {
-          const addedRoles = item.changes?.find(change => change.key === "$add")?.new;
-          return item.target?.id === newMember.id &&
-            Date.now() - item.createdTimestamp < 15000 &&
-            Array.isArray(addedRoles) &&
-            addedRoles.some(addedRole => addedRole.id === role.id);
-        });
-        if (entry?.executor?.id) executor = entry.executor;
-        if (!executor && attempt < 5) await new Promise(resolve => setTimeout(resolve, 700));
-      }
+      const entry = await findVerifiedAuditEntry(newMember.guild, AuditLogEvent.MemberRoleUpdate, item => {
+        const addedRoles = item.changes?.find(change => change.key === "$add")?.new;
+        return item.target?.id === newMember.id && Array.isArray(addedRoles) &&
+          addedRoles.some(addedRole => addedRole.id === role.id);
+      }, 15000, { attempts: 6, retryDelayMs: 700, confirmDelayMs: 300 });
+      const executor = entry?.executor ?? null;
 
       if (executor?.id === client.user.id) {
         console.log("[CoreRoleGuard] Bot-authorized assignment accepted for", newMember.id);
@@ -4101,16 +4021,17 @@ client.on(Events.InteractionCreate, async interaction => {
             ? "**DEGRADED PROTECTION**  ·  Missing bot permissions can prevent some detections or recovery actions. Fix the permissions listed below."
             : "**LIVE PROTECTION**  ·  Required bot permissions are present. Unknown audit-log actors are reported for review rather than blindly punished.")
           .addFields(
-            { name: "01  /  Destructive actions", value: "Mass-ban and mass-kick enforcement after 3 actions within 12 seconds; channel and role creation/deletion monitoring; webhook creation, updates, and deletion monitoring. A single channel deletion starts recovery immediately.", inline: false },
+            { name: "01  /  Destructive actions", value: "Mass-ban and mass-kick enforcement after 3 actions within 12 seconds; channel, role, webhook, and bot activity monitoring. Audit attribution is double-read and must match the same target, executor, and entry ID before punitive enforcement. Recovery begins immediately for channel deletion.", inline: false },
             { name: "02  /  Permission escalation", value: "Dangerous role-permission grants, dangerous role assignments, and channel overwrite changes affecting privileged access or core channel visibility/sending/voice permissions are checked. Only affected permission bits are reverted.", inline: false },
-            { name: "03  /  Bot security", value: "New bots with elevated moderation or server-management permissions are removed regardless of whether the inviter is trusted. Untrusted inviters are also subject to enforcement.", inline: false },
+            { name: "03  /  Bot security", value: "New bots with elevated moderation or server-management permissions are removed unless their bot ID is explicitly trusted. Inviter enforcement requires corroborating destructive signals.", inline: false },
             { name: "04  /  Raid signals", value: "A burst of 8 human joins within 15 seconds triggers an owner alert. Join detection is alert-only; it does not mass-kick ordinary members.", inline: false },
             { name: "05  /  Recovery & backups", value: "Channel configuration recovery runs after channel deletion regardless of whether the executor is trusted. Sticker and custom emoji restoration requires an identified non-trusted executor and a saved asset. " + backupFiles.length + " channel snapshot file(s) found; hourly backups are enabled.", inline: false },
             { name: "06  /  Message deletion", value: "Bulk deletion of 10 or more messages triggers an owner alert with the identified actor when Discord audit logs provide one. Archived message records are retained for later review/export; Discord messages are not automatically reposted.", inline: false },
             { name: "BOT PERMISSIONS", value: missingSecurityPermissions.length ? "**MISSING:** " + missingSecurityPermissions.join(", ") : "All required anti-nuke permissions are present.", inline: false },
             { name: "LATEST SNAPSHOT", value: latestBackup || "No snapshot file found.", inline: true },
             { name: "TRUST MODEL", value: "The server owner, Elixe • As bot, configured bot owner, and explicitly whitelisted accounts are exempt from punitive enforcement on most monitored actions. Channel-deletion recovery is not exempted by this trust list.", inline: true },
-            { name: "CURRENT LIMITATIONS", value: "No panic-lockdown or quarantine workflow. Ordinary deleted roles are monitored but are not fully recreated with member assignments. Deleted webhook tokens cannot be restored; bulk-deleted messages are archived for review/export, not automatically reposted. Discord's server owner cannot be blocked from direct owner-level actions.", inline: false }
+            { name: "ADVANCED VERIFICATION", value: "High-impact audit entries are independently re-read and must match the same entry ID, actor, target, and time window. A single event triggers containment/recovery and alerts; automatic bans require 3 repeated actions of one type or 2 distinct destructive categories within 12 seconds. Trusted accounts are exempt from punitive actions.", inline: false },
+            { name: "CURRENT LIMITATIONS", value: "No automatic server-wide panic-lockdown. Ordinary deleted roles are monitored but are not fully recreated with member assignments. Deleted webhook tokens cannot be restored; bulk-deleted messages are archived for review/export, not automatically reposted. Discord's server owner cannot be blocked from direct owner-level actions.", inline: false }
           )
           .setFooter({ text: "ELIXE • AS  /  SECURITY OPERATIONS" })
           .setTimestamp();
