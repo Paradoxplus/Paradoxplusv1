@@ -2051,6 +2051,7 @@ registerAntiNukeEvent(Events.GuildRoleDelete, "Role deletion", async role => {
 
 
 // Elixe • As live member counter: a locked text channel placed above categories.
+const NICKNAME_GUILD_ID = "1578094910098383001";
 const MEMBER_COUNTER_GUILD_ID = "1572968551973654528";
 let memberCounterSync = Promise.resolve();
 const memberCounterBlockedGuilds = new Set();
@@ -2424,7 +2425,7 @@ client.once("clientReady", async readyClient => {
   // Apply and verify the bot's own server nickname. Log every failure instead of
   // swallowing guild/member fetch errors, and retry once if Discord does not persist it.
   try {
-    const nicknameGuild = await readyClient.guilds.fetch(MEMBER_COUNTER_GUILD_ID);
+    const nicknameGuild = await readyClient.guilds.fetch(NICKNAME_GUILD_ID);
     const botMember = await nicknameGuild.members.fetch(readyClient.user.id);
     const desiredNickname = "FRWR • Antinuke";
 
