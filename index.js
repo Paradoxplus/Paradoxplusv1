@@ -7262,15 +7262,15 @@ async function acquireBotLeaseAndStart() {
   }
 }
 
+// Start the HTTP server before database initialization so Railway's liveness
+// check can reach /healthz even while PostgreSQL or local data is initializing.
+dashboardRoleEditor = startDashboard({ client, getGuildConfig, saveDatabase, getReliability: async () => ({ gateway: client.isReady() ? "Online" : "Offline", database: await pingRecruitmentDatabase() ? "Online" : "Offline", uptime: Math.floor(process.uptime()/3600)+"h "+Math.floor(process.uptime()%3600/60)+"m", memoryMb: Math.round(process.memoryUsage().rss/1024/1024), checkedAt: new Date().toISOString(), host: BOT_INSTANCE_LABEL, lease: activeBotLease ? "Active" : "Standby", uptimeTarget: "99%" }) });
+dashboardStarted = true;
+
 await initRecruitmentDatabase();
 if (!isRecruitmentDatabaseReady()) {
   throw new Error("[Failover] PostgreSQL initialization failed. Bot startup is blocked until Neon is reachable.");
 }
 await initStore();
-
-// Keep the dashboard and health endpoint available on standby hosts too.
-// Only the Discord gateway is controlled by the shared lease.
 await loadDatabase();
-dashboardRoleEditor = startDashboard({ client, getGuildConfig, saveDatabase, getReliability: async () => ({ gateway: client.isReady() ? "Online" : "Offline", database: await pingRecruitmentDatabase() ? "Online" : "Offline", uptime: Math.floor(process.uptime()/3600)+"h "+Math.floor(process.uptime()%3600/60)+"m", memoryMb: Math.round(process.memoryUsage().rss/1024/1024), checkedAt: new Date().toISOString(), host: BOT_INSTANCE_LABEL, lease: activeBotLease ? "Active" : "Standby", uptimeTarget: "99%" }) });
-dashboardStarted = true;
 await acquireBotLeaseAndStart();
