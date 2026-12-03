@@ -9,6 +9,7 @@ import {
 } from "discord.js";
 
 const commands = [
+  new SlashCommandBuilder().setName("subscription").setDescription("Check this server's current ELIXE subscription plan and expiry."),
   new SlashCommandBuilder().setName("animated").setDescription("Fetch and manage the server's animated emoji collection.")
     .addSubcommandGroup(group => group.setName("emojis").setDescription("Manage the server emoji collection.")
       .addSubcommand(sc => sc.setName("fetch").setDescription("Fetch and save all server emojis for bot messages."))),
