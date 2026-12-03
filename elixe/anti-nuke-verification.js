@@ -36,11 +36,33 @@ export function findVerifiedAuditExecutor(guild, type, targetId, maxAgeMs = 4500
   return findVerifiedAuditEntry(guild, type, entry => entry.targetId === targetId, maxAgeMs, options);
 }
 
+export async function countVerifiedAuditActions(guild, type, executorId, windowMs, threshold = 3,
+  { confirmDelayMs = 350 } = {}) {
+  if (!guild || !executorId || typeof guild.fetchAuditLogs !== "function")
+    return { confirmed: false, count: 0, entryIds: [] };
+  try {
+    const cutoff = Date.now() - windowMs;
+    const matches = logs => [...logs.entries.values()].filter(entry =>
+      entry.executorId === executorId && entry.createdTimestamp >= cutoff &&
+      entry.createdTimestamp <= Date.now() + 2000);
+    const first = matches(await guild.fetchAuditLogs({ type, limit: 50 }));
+    if (first.length < threshold) return { confirmed: false, count: first.length, entryIds: first.map(x => x.id) };
+    if (confirmDelayMs) await delay(confirmDelayMs);
+    const second = matches(await guild.fetchAuditLogs({ type, limit: 50 }));
+    const secondIds = new Set(second.map(entry => entry.id));
+    const stable = first.filter(entry => secondIds.has(entry.id));
+    return { confirmed: stable.length >= threshold, count: stable.length, entryIds: stable.map(x => x.id) };
+  } catch (error) {
+    console.error("[ANTI-NUKE] Double-read action count failed:", error);
+    return { confirmed: false, count: 0, entryIds: [] };
+  }
+}
+
 function categoryFor(action) {
   const value = String(action || "").toLowerCase();
+  if (value.includes("permission") || value.includes("overwrite")) return "permissions";
   if (value.includes("channel")) return "channels";
   if (value.includes("role")) return "roles";
-  if (value.includes("permission") || value.includes("overwrite")) return "permissions";
   if (value.includes("webhook")) return "webhooks";
   if (value.includes("bot")) return "bots";
   if (value.includes("guild") || value.includes("rename")) return "server-settings";
