@@ -18,6 +18,7 @@ function normalizePgConnectionString(value) {
 export async function initStore(){
  if(!process.env.DATABASE_URL) throw new Error("DATABASE_URL is required; refusing to start without durable config.");
  pool=new Pool({connectionString:normalizePgConnectionString(process.env.DATABASE_URL),max:5,connectionTimeoutMillis:8000});
+ pool.on("error",error=>console.error("[Elixe Storage] Unexpected idle PostgreSQL client error:",error.message));
  await pool.query("SELECT 1");
  await pool.query("CREATE TABLE IF NOT EXISTS elixe_guild_config(guild_id TEXT PRIMARY KEY,config JSONB NOT NULL,updated_at TIMESTAMPTZ NOT NULL DEFAULT NOW())");
  await pool.query("CREATE TABLE IF NOT EXISTS elixe_security_events(id BIGSERIAL PRIMARY KEY,guild_id TEXT NOT NULL,kind TEXT NOT NULL,severity TEXT NOT NULL,title TEXT NOT NULL,summary TEXT NOT NULL,actor_id TEXT,target_id TEXT,created_at TIMESTAMPTZ NOT NULL DEFAULT NOW())");
@@ -153,4 +154,4 @@ export async function redeemSubscriptionCode({code,userId,guildId}){
  }catch(error){await client.query("ROLLBACK").catch(()=>{});throw error;}finally{client.release();}
 }
 
-export async function closeStore(){configCache.clear();if(pool)await pool.end();}
+export async function closeStore(){configCache.clear();if(!pool)return;const current=pool;pool=undefined;await current.end();}

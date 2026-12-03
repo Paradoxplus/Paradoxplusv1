@@ -539,6 +539,14 @@ export async function pruneMessageArchive() {
 }
 
 
+export async function closeRecruitmentDatabase() {
+  ready = false;
+  if (!pool) return;
+  const current = pool;
+  pool = null;
+  await current.end();
+}
+
 export async function pingRecruitmentDatabase() {
   if (!ready || !pool) return false;
   try {

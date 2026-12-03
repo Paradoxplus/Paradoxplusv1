@@ -9,7 +9,7 @@ import crypto from "node:crypto";
 import { spawn } from "node:child_process";
 import { deflateRawSync } from "node:zlib";
 import { startDashboard } from "./dashboard.js";
-import { initStore, getGuildEntitlement, getConfig as getElixeGuildConfig } from "./elixe/storage.js";
+import { initStore, getGuildEntitlement, getConfig as getElixeGuildConfig, closeStore } from "./elixe/storage.js";
 import { onAudit as onElixeAudit, onJoin as onElixeJoin, onSelfUpdate as onElixeSelfUpdate } from "./elixe/security.js";
 import { joinVoiceChannel, VoiceConnectionStatus, entersState, getVoiceConnection } from "@discordjs/voice";
 const EXILE_AS_BANNER_URL = "https://plain-eeur-prod-public.komododecks.com/202611/20/7GMXqpQZLSNrc1rfctNW/image.gif";
@@ -47,7 +47,7 @@ function buildWelcomeDescription(guild, member) {
 }
 
 
-import { initRecruitmentDatabase, recordRecruit, removeRecruit, getRecruitStats, getRecruitLeaderboard, isRecruitmentDatabaseReady, exportDatabaseSnapshot, importDatabaseSnapshot, archiveDiscordMessage, getArchivedChannelMessages, loadSharedBotState, saveSharedBotState, tryAcquireBotLease, renewBotLease, releaseBotLease, announcePrimaryPresence, isPrimaryPresenceFresh, pingRecruitmentDatabase } from "./recruitment.js";
+import { initRecruitmentDatabase, recordRecruit, removeRecruit, getRecruitStats, getRecruitLeaderboard, isRecruitmentDatabaseReady, exportDatabaseSnapshot, importDatabaseSnapshot, archiveDiscordMessage, getArchivedChannelMessages, loadSharedBotState, saveSharedBotState, tryAcquireBotLease, renewBotLease, releaseBotLease, announcePrimaryPresence, isPrimaryPresenceFresh, pingRecruitmentDatabase, closeRecruitmentDatabase } from "./recruitment.js";
 
  
 // Discord does not support loading custom fonts, so use Unicode sans-serif bold
@@ -7233,6 +7233,9 @@ async function shutdownBot(signal) {
       console.error("[Failover] Could not release lease cleanly; it will expire automatically:", error)
     );
   }
+  await Promise.resolve(dashboardRoleEditor?.close?.()).catch(error => console.error("[Shutdown] Dashboard close failed:", error));
+  const closed = await Promise.allSettled([closeStore(), closeRecruitmentDatabase()]);
+  for (const result of closed) if (result.status === "rejected") console.error("[Shutdown] Database pool close failed:", result.reason);
   process.exit(0);
 }
 process.once("SIGTERM", () => { void shutdownBot("SIGTERM"); });

@@ -27,6 +27,7 @@ export function createCustomerPortal({client}={}){
  const encryptionKey=/^[a-f0-9]{64}$/i.test(encryptionRaw)?Buffer.from(encryptionRaw,"hex"):null;
  const adminOwnerId=process.env.ELIXE_OWNER_ID||process.env.BOT_OWNER_ID||"1367968697884606524";
  const pool=databaseUrl?new Pool({connectionString:databaseUrl,max:3,connectionTimeoutMillis:8000}):null;
+ if(pool)pool.on("error",error=>console.error("[Elixe Portal] Unexpected idle PostgreSQL client error:",error.message));
  let ready=false;
  const hmac=v=>crypto.createHmac("sha256",stateSecret||"disabled").update(v).digest("base64url");
  const encrypt=value=>{if(!encryptionKey)throw Error("OAuth token encryption key is not configured");const iv=crypto.randomBytes(12),cipher=crypto.createCipheriv("aes-256-gcm",encryptionKey,iv),data=Buffer.concat([cipher.update(value,"utf8"),cipher.final()]);return [b64(iv),b64(cipher.getAuthTag()),b64(data)].join(".");};
@@ -234,5 +235,6 @@ export function createCustomerPortal({client}={}){
   }
   return false;
  }
- return {init,handle};
+ async function close(){ready=false;if(pool)await pool.end();}
+ return {init,handle,close};
 }
