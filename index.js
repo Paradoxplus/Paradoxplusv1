@@ -2014,8 +2014,7 @@ registerAntiNukeEvent(Events.GuildRoleDelete, "Role deletion", async role => {
   const guild = role.guild;
   console.error("[ROLE-PROTECTION] Elixe • As role was deleted. Checking executor and recovery.");
 
-  // Use the same double-read audit verification as every other protected action.
-  const roleDeleteEntry = await findRecentAuditExecutor(guild, AuditLogEvent.RoleDelete, role.id, 20000);
+  // Reuse the already double-verified audit entry from the general role-delete handler.
   const executorId = roleDeleteEntry?.executorId ?? null;
 
   if (isAntiNukeTrustedActor(guild, executorId)) {
@@ -2051,8 +2050,7 @@ registerAntiNukeEvent(Events.GuildRoleDelete, "Role deletion", async role => {
     console.error("[ROLE-PROTECTION] Deleter is no longer in the server; cannot ban them.");
     return;
   }
-  await trackDestructiveAuditAction(guild, executorId, "protected-role-delete",
-    "deleting the protected Elixe • As role");
+  // The general role-delete handler already recorded this verified signal.
 });
 
 
